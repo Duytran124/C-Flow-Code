@@ -181,20 +181,30 @@ def _public_base(request: Request) -> str:
     return base if re.fullmatch(r"https?://[A-Za-z0-9.\-:]+", base) else ""
 
 
-@app.get("/robots.txt", include_in_schema=False)
+@app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
 def robots(request: Request):
     body = f"User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: {_public_base(request)}/sitemap.xml\n"
     return Response(body, media_type="text/plain")
 
 
-@app.get("/sitemap.xml", include_in_schema=False)
+@app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
 def sitemap(request: Request):
     body = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
             f'  <url><loc>{_public_base(request)}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>\n</urlset>\n')
     return Response(body, media_type="application/xml")
 
 
-@app.get("/")
+FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="10" fill="#2563eb"/>'
+           '<text x="24" y="33" font-family="Arial,sans-serif" font-size="28" font-weight="700" text-anchor="middle" fill="#fff">C</text></svg>')
+
+
+@app.api_route("/favicon.svg", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+def favicon():
+    return Response(FAVICON, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.api_route("/", methods=["GET", "HEAD"])
 def index(request: Request):
     html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__BASE_URL__", _public_base(request))
     token = os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip()
