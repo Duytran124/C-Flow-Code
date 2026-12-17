@@ -199,9 +199,15 @@ FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect wi
 
 
 @app.api_route("/favicon.svg", methods=["GET", "HEAD"], include_in_schema=False)
-@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
-def favicon():
+def favicon_svg():
     return Response(FAVICON, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.api_route("/favicon.png", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+def favicon_png():
+    return Response((STATIC / "favicon.png").read_bytes(), media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.api_route("/", methods=["GET", "HEAD"])
