@@ -178,3 +178,14 @@ Tab **Diễn đàn**: đăng code, like/unlike, bình luận và ghi chú theo t
 - Không cần đăng nhập: trình duyệt có mã ẩn ngẫu nhiên; máy chủ chỉ lưu bản băm. Chủ bài tự xóa được bài/bình luận của mình.
 - An toàn: nội dung luôn hiển thị dạng văn bản, tiêu đề/mô tả/tên/bình luận không được chứa link, có giới hạn tốc độ, bài bị 3 người báo cáo tự ẩn.
 - Quản trị (tùy chọn): đặt `FORUM_ADMIN_TOKEN`, bấm nút "Quản trị" trong Diễn đàn và nhập mã để xóa mọi bài.
+
+## Quản trị viên và báo cáo v21
+- Báo cáo có lý do (spam, lừa đảo, code độc hại, không phù hợp, khác). Đủ 3 người báo cáo thì nội dung bị ẩn tạm và vào **Hàng đợi báo cáo**.
+- Quản trị viên (biến `FORUM_ADMIN_TOKEN`) bấm "Quản trị" trong Diễn đàn, nhập mã, rồi xem hàng đợi: **Giữ lại** (hiện lại và không bị tự ẩn nữa) hoặc **Xóa**.
+- Cột mới (`review`, `reason`) tự được thêm vào database cũ, không cần chạy lệnh.
+
+## v22 – sửa nhỏ cho Google
+- `/`, `/robots.txt`, `/sitemap.xml` nhận cả HEAD (trước đây HEAD bị 405).
+- Thêm favicon `/favicon.svg` và `/favicon.ico` (trước đây 404).
+- Thêm JSON-LD WebSite (name "C++ Flow") để Google hiện đúng tên site.
+- Thêm favicon.png 192x192 (Google đọc PNG ổn định hơn SVG); /favicon.ico trả PNG.
