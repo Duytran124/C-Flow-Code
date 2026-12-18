@@ -215,7 +215,11 @@ def index(request: Request):
     html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__BASE_URL__", _public_base(request))
     token = os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip()
     meta = f'<meta name="google-site-verification" content="{token}" />' if re.fullmatch(r"[\w-]{10,100}", token) else ""
-    return HTMLResponse(html.replace("__VERIFICATION__", meta))
+    html = html.replace("__VERIFICATION__", meta)
+    # Gắn số phiên bản vào file CSS/JS: file đổi thì địa chỉ đổi, trình duyệt buộc phải tải bản mới.
+    ver = str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "favicon.png"))))
+    html = html.replace('/static/app.css"', f'/static/app.css?v={ver}"').replace('/static/app.js"', f'/static/app.js?v={ver}"')
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/health")
