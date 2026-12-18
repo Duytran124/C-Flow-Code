@@ -194,3 +194,4 @@ Tab **Diễn đàn**: đăng code, like/unlike, bình luận và ghi chú theo t
 - Thanh icon bên trái (Chạy/Debug/Tìm lỗi/Diễn đàn), tab main.cpp, thanh trạng thái màu xanh dưới cùng.
 - Bảng màu xám trung tính, font hệ thống (Segoe UI / Consolas), bỏ gradient, bóng đổ, bo góc lớn; màu code theo Dark+.
 - Không đổi chữ, tiêu đề, robots/sitemap, JSON-LD (giữ nguyên cho Google).
+- v25: gắn ?v=<thời gian sửa file> vào app.css/app.js để trình duyệt luôn tải bản mới.
