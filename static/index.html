@@ -6,7 +6,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/favicon.png" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0b0b12" />
+  <meta name="theme-color" content="#007acc" />
   <title>C++ Flow – Chạy, debug từng bước và tìm lỗi code C++ online</title>
   <meta name="description" content="C++ Flow: web chạy code C++ online, debug từng dòng có hiển thị biến, mảng, vector, tìm lỗi bằng random test, giải thích vì sao chương trình crash. Miễn phí, không cần cài đặt." />
   <meta name="robots" content="index, follow" />
@@ -26,33 +26,35 @@
 <body>
   <noscript><p style="padding:16px;color:#ccc">C++ Flow là web chạy code C++ online, debug từng dòng, tìm lỗi bằng random test và giải thích lỗi crash. Hãy bật JavaScript để sử dụng.</p></noscript>
   <div class="app-shell">
+    <nav class="activity-bar" aria-label="Chế độ">
+      <div class="mode-switch" role="group" aria-label="Chế độ">
+      <button type="button" class="mode-btn active" data-view="run" aria-pressed="true">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5v9l7-4.5z" fill="currentColor"/></svg>
+        Chạy
+      </button>
+      <button type="button" class="mode-btn" data-view="debug" aria-pressed="false">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="8" r="3.5"/><path d="M7 4.5V2M3.5 8H1.5M12.5 8h-2M4 5 2.5 3.5M10 5l1.5-1.5"/></svg>
+        Debug
+      </button>
+      <button type="button" class="mode-btn" data-view="stress" aria-pressed="false">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="4"/><path d="m9 9 3.5 3.5"/></svg>
+        Tìm lỗi
+      </button>
+      <button type="button" class="mode-btn" data-view="forum" aria-pressed="false">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2.5h10v7H6l-3 2.5v-2.5H2z"/></svg>
+        Diễn đàn
+      </button>
+    </div>
+    </nav>
+    <div class="main-col">
     <header class="topbar">
       <div class="brand">
         <div class="brand-icon">C</div>
         <div><h1>C++ Flow</h1><p>Code. Run. Understand.</p></div>
       </div>
-      <div class="backend-pill" id="backend-status"><span class="status-dot"></span> Đang kiểm tra…</div>
     </header>
 
     <div class="toolbar">
-      <div class="mode-switch" role="group" aria-label="Chế độ">
-        <button type="button" class="mode-btn active" data-view="run" aria-pressed="true">
-          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5v9l7-4.5z" fill="currentColor"/></svg>
-          Chạy
-        </button>
-        <button type="button" class="mode-btn" data-view="debug" aria-pressed="false">
-          <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="8" r="3.5"/><path d="M7 4.5V2M3.5 8H1.5M12.5 8h-2M4 5 2.5 3.5M10 5l1.5-1.5"/></svg>
-          Debug
-        </button>
-        <button type="button" class="mode-btn" data-view="stress" aria-pressed="false">
-          <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="4"/><path d="m9 9 3.5 3.5"/></svg>
-          Tìm lỗi
-        </button>
-        <button type="button" class="mode-btn" data-view="forum" aria-pressed="false">
-          <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2.5h10v7H6l-3 2.5v-2.5H2z"/></svg>
-          Diễn đàn
-        </button>
-      </div>
       <label class="select-label hide-in-stress">Mẫu code
         <select id="example-select">
           <option value="normal">Mặc định</option>
@@ -323,7 +325,14 @@
       <div id="forum-post-view" hidden></div>
     </section>
 
-    <footer><span>C++ Flow</span><span>Code được gửi tới máy chủ để chạy. Đừng nhập thông tin nhạy cảm.</span></footer>
+    </div>
+    <footer class="status-bar">
+      <div class="backend-pill" id="backend-status"><span class="status-dot"></span> Đang kiểm tra…</div>
+      <span class="sb-spacer"></span>
+      <span class="sb-item">C++20</span>
+      <span class="sb-item">UTF-8</span>
+      <span class="sb-item sb-note">Code được gửi tới máy chủ để chạy. Đừng nhập thông tin nhạy cảm.</span>
+    </footer>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script src="/static/app.js"></script>
