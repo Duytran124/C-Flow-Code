@@ -92,6 +92,204 @@ def cppflow_line_entries(path):
         handle.write(json.dumps(out))
 """
 
+# Phần vẽ cấu trúc dữ liệu (danh sách liên kết, cây, stack/queue/map/set): chạy trong GDB.
+GDB_HELPER_DS_SOURCE = r'''
+import re
+
+DS_MAX_NODES = 40
+DS_MAX_ITEMS = 60
+_CONT = re.compile(r"^std::(__cxx11::)?(stack|queue|priority_queue|deque|list|forward_list|set|multiset|map|multimap|unordered_map|unordered_set|unordered_multimap|unordered_multiset)<")
+
+
+def _short(v, limit=40):
+    try:
+        s = str(v)
+    except Exception:
+        s = "?"
+    s = " ".join(s.split())
+    return s if len(s) <= limit else s[:limit - 1] + "…"
+
+
+def _container(val, tname):
+    m = _CONT.match(tname)
+    kind = m.group(2)
+    viz = gdb.default_visualizer(val)
+    items, truncated = [], False
+    if viz is not None and hasattr(viz, "children"):
+        kids = []
+        for i, (_, child) in enumerate(viz.children()):
+            if i >= DS_MAX_ITEMS * 2:
+                truncated = True
+                break
+            kids.append(child)
+        hint = viz.display_hint() if hasattr(viz, "display_hint") else None
+        if hint == "map":
+            for i in range(0, len(kids) - 1, 2):
+                items.append([_short(kids[i]), _short(kids[i + 1])])
+            if len(items) > DS_MAX_ITEMS:
+                items, truncated = items[:DS_MAX_ITEMS], True
+        else:
+            items = [_short(c) for c in kids]
+            if len(items) > DS_MAX_ITEMS:
+                items, truncated = items[:DS_MAX_ITEMS], True
+    return {"kind": "container", "container": kind, "items": items, "truncated": truncated}
+
+
+def _self_fields(stype):
+    name = stype.strip_typedefs().tag or stype.strip_typedefs().name
+    out, plain = [], []
+    for f in stype.strip_typedefs().fields():
+        if f.is_base_class:
+            continue
+        ft = f.type.strip_typedefs()
+        if ft.code == gdb.TYPE_CODE_PTR:
+            tt = ft.target().strip_typedefs()
+            if tt.code == gdb.TYPE_CODE_STRUCT and (tt.tag or tt.name) == name:
+                out.append(f.name)
+                continue
+        plain.append(f)
+    return out, plain
+
+
+def _graph(ptr_val, label):
+    """Duyệt các nút nối với nhau bằng con trỏ cùng kiểu (danh sách liên kết, cây, đồ thị nhỏ)."""
+    stype = ptr_val.type.strip_typedefs().target()
+    selfs, plain = _self_fields(stype)
+    if not selfs:
+        return None
+    root = int(ptr_val)
+    out = {"kind": "graph", "fields": selfs, "root": ("0x%x" % root) if root else None, "nodes": [], "truncated": False}
+    if root == 0:
+        return out
+    seen, queue = set(), [ptr_val]
+    while queue:
+        p = queue.pop(0)
+        a = int(p)
+        if a == 0 or a in seen:
+            continue
+        if len(seen) >= DS_MAX_NODES:
+            out["truncated"] = True
+            break
+        seen.add(a)
+        try:
+            obj = p.dereference()
+        except gdb.MemoryError:
+            out["nodes"].append({"id": "0x%x" % a, "label": ["(không đọc được)"], "edges": {}, "bad": True})
+            continue
+        lab = []
+        for f in plain[:4]:
+            try:
+                lab.append([f.name, _short(obj[f.name], 18)])
+            except Exception:
+                pass
+        edges = {}
+        for sf in selfs:
+            try:
+                child = obj[sf]
+                ca = int(child)
+                edges[sf] = ("0x%x" % ca) if ca else None
+                if ca and ca not in seen:
+                    queue.append(child)
+            except Exception:
+                edges[sf] = None
+        out["nodes"].append({"id": "0x%x" % a, "label": lab, "edges": edges})
+    return out
+
+
+def cppflow_structs(path):
+    res = {}
+    try:
+        frame = gdb.selected_frame()
+        names = []
+        block = frame.block()
+        while block is not None and not block.is_global and not block.is_static:
+            for sym in block:
+                if sym.is_variable or sym.is_argument:
+                    names.append(sym)
+            if block.function is not None:
+                break
+            block = block.superblock
+        try:
+            symtab = frame.find_sal().symtab
+            for blk in (symtab.global_block(), symtab.static_block()):
+                for sym in blk:
+                    if sym.is_variable and sym.symtab is not None and sym.symtab.filename.replace("\\", "/").rsplit("/", 1)[-1] == "main.cpp":
+                        names.append(sym)
+        except Exception:
+            pass
+        vals, ptrs = [], {}
+        for sym in names:
+            try:
+                val = sym.value(frame)
+                t = val.type.strip_typedefs()
+            except Exception:
+                continue
+            vals.append((sym.name, val, t))
+            if t.code == gdb.TYPE_CODE_PTR and t.target().strip_typedefs().code == gdb.TYPE_CODE_STRUCT:
+                try:
+                    ptrs.setdefault(t.target().strip_typedefs().tag or "", []).append((sym.name, int(val)))
+                except Exception:
+                    pass
+        for name, val, t in vals:
+            if name in res:
+                continue
+            try:
+                tname = str(t)
+                if _CONT.match(tname):
+                    res[name] = _container(val, tname)
+                elif t.code == gdb.TYPE_CODE_PTR and t.target().strip_typedefs().code == gdb.TYPE_CODE_STRUCT:
+                    g = _graph(val, name)
+                    if g:
+                        tag = t.target().strip_typedefs().tag or ""
+                        g["tags"] = {"0x%x" % a: [] for _, a in ptrs.get(tag, []) if a}
+                        for pn, a in ptrs.get(tag, []):
+                            if a:
+                                g["tags"]["0x%x" % a].append(pn)
+                        res[name] = g
+                elif t.code == gdb.TYPE_CODE_STRUCT and not t.name == "" :
+                    # chính biến này là một nút (Node a; a.next = &b;): vẽ từ địa chỉ của nó
+                    own_selfs, _plain = _self_fields(t)
+                    if own_selfs:
+                        g = _graph(val.address, name)
+                        if g:
+                            g["tags"] = {g["root"]: [name]} if g.get("root") else {}
+                            res[name] = g
+                            continue
+                    # lớp bọc: có thành viên là con trỏ tới nút tự trỏ (class LinkedList { Node* head; })
+                    for f in t.fields():
+                        if f.is_base_class:
+                            continue
+                        ft = f.type.strip_typedefs()
+                        if ft.code == gdb.TYPE_CODE_PTR and ft.target().strip_typedefs().code == gdb.TYPE_CODE_STRUCT:
+                            g = _graph(val[f.name], name)
+                            if g:
+                                g["owner"] = f.name
+                                res[name] = g
+                                break
+            except Exception:
+                continue
+    except Exception as exc:
+        res = {"__error__": str(exc)}
+    with open(path, "w") as handle:
+        handle.write(json.dumps(res))
+'''
+
+_DS_HINT = re.compile(r"\b(stack|queue|priority_queue|deque|list|forward_list|set|multiset|map|multimap|unordered_map|unordered_set|unordered_multimap|unordered_multiset)\s*<")
+
+
+def _has_self_pointer_struct(code: str) -> bool:
+    """Có struct/class nào chứa con trỏ trỏ tới chính nó (nút của danh sách liên kết/cây)?"""
+    for m in re.finditer(r"\b(?:struct|class)\s+(\w+)[^;{]*\{", code):
+        name = m.group(1)
+        depth, i = 1, m.end()
+        while i < len(code) and depth:
+            depth += {"{": 1, "}": -1}.get(code[i], 0)
+            i += 1
+        if re.search(r"\b" + re.escape(name) + r"\s*\*", code[m.end():i]):
+            return True
+    return False
+
+
 _NOISE_TEMPLATE_ARGS = ("allocator", "less", "char_traits", "hash", "equal_to")
 
 
@@ -290,6 +488,7 @@ class DebugSession:
         if self._mode == "docker" and shutil.which("docker") is None:
             raise DockerUnavailable("Không tìm thấy Docker CLI. Hãy mở Docker Desktop rồi thử lại.")
 
+        self._want_ds = bool(_DS_HINT.search(code)) or _has_self_pointer_struct(code)
         self.id = str(uuid.uuid4())
         self.created_at = time.time()
         self.last_activity = self.created_at
@@ -323,7 +522,7 @@ class DebugSession:
         (work / "main.cpp").write_text(code, encoding="utf-8")
         (work / "input.txt").write_text(stdin, encoding="utf-8")
         (work / "unbuf.c").write_text(UNBUFFER_SOURCE, encoding="utf-8")
-        (work / "cppflow_helper.py").write_text(GDB_HELPER_SOURCE, encoding="utf-8")
+        (work / "cppflow_helper.py").write_text(GDB_HELPER_SOURCE + GDB_HELPER_DS_SOURCE, encoding="utf-8")
 
         try:
             if self._mode == "direct":
@@ -1348,6 +1547,23 @@ class DebugSession:
 
             except Exception as exc:
                 print(f"[DEBUG STACK] {exc}", flush=True)
+
+        # Cấu trúc dữ liệu (danh sách liên kết, cây, stack/queue/map/set) để web vẽ hình.
+        if self._want_ds and variables and not self._finished and self._stopped:
+            try:
+                ds_path = Path(self._temp_dir) / "ds.json"
+                ds_path.unlink(missing_ok=True)
+                self._mi_command(
+                    f'-interpreter-exec console "python cppflow_structs(\'{self._wd}/ds.json\')"'
+                )
+                if ds_path.exists():
+                    ds_info = json.loads(ds_path.read_text(encoding="utf-8"))
+                    for var in variables:
+                        info = ds_info.get(var.get("name"))
+                        if info and not var.get("uninitialized"):
+                            var["ds"] = info
+            except Exception as exc:
+                print(f"[DEBUG DS] {exc}", flush=True)
 
         reason_match = re.search(
             r'reason="([^"]+)"',

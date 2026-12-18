@@ -1,9 +1,10 @@
+import hashlib
 import hmac
 import os
 import re
 import threading
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -17,7 +18,7 @@ from app.runner import run_cpp, DockerUnavailable, RunnerError
 from app.stress import run_stress
 from app.diverge import run_diverge
 from app.crash import run_crash
-from app import forum
+from app import forum, stats
 from app.debugger import (
     DebuggerError,
     DockerUnavailable as DebugDockerUnavailable,
@@ -311,8 +312,8 @@ def index(request: Request):
     meta = f'<meta name="google-site-verification" content="{token}" />' if re.fullmatch(r"[\w-]{10,100}", token) else ""
     html = html.replace("__VERIFICATION__", meta)
     # Gắn số phiên bản vào file CSS/JS: file đổi thì địa chỉ đổi, trình duyệt buộc phải tải bản mới.
-    ver = str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "favicon.png"))))
-    html = html.replace('/static/app.css"', f'/static/app.css?v={ver}"').replace('/static/app.js"', f'/static/app.js?v={ver}"')
+    ver = str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "compile-vi.js", "favicon.png"))))
+    html = html.replace('/static/app.css"', f'/static/app.css?v={ver}"').replace('/static/app.js"', f'/static/app.js?v={ver}"').replace('/static/compile-vi.js"', f'/static/compile-vi.js?v={ver}"')
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
@@ -342,6 +343,41 @@ def health():
     }
 
 
+# ---- Cache kết quả /api/run: cùng code + cùng input thì không chạy lại (giảm tải khi nhiều người thử cùng ví dụ) ----
+RUN_CACHE_MAX = int(os.environ.get("CPPFLOW_RUN_CACHE", "300"))
+_RUN_CACHE: "OrderedDict[str, dict]" = OrderedDict()
+_RUN_CACHE_LOCK = threading.Lock()
+_NONDETERMINISTIC = re.compile(r"\b(time|clock|chrono|random_device|gettimeofday|getpid|system_clock|steady_clock|rand_s|getenv)\b")
+
+
+def _run_cache_key(code: str, stdin: str):
+    if RUN_CACHE_MAX <= 0 or len(code) > 20000 or len(stdin) > 20000 or _NONDETERMINISTIC.search(code):
+        return None
+    return hashlib.sha256((code + "\x00" + stdin).encode("utf-8", "replace")).hexdigest()
+
+
+def _run_cache_get(key):
+    if key is None:
+        return None
+    with _RUN_CACHE_LOCK:
+        hit = _RUN_CACHE.get(key)
+        if hit is not None:
+            _RUN_CACHE.move_to_end(key)
+            return dict(hit)
+    return None
+
+
+def _run_cache_put(key, data):
+    # Chỉ lưu kết quả "chắc chắn": biên dịch lỗi, chạy xong hoặc crash. Không lưu timeout/bận/lỗi hệ thống.
+    if key is None or not isinstance(data, dict) or data.get("kind") not in ("ok", "runtime", "compile"):
+        return
+    with _RUN_CACHE_LOCK:
+        _RUN_CACHE[key] = dict(data)
+        _RUN_CACHE.move_to_end(key)
+        while len(_RUN_CACHE) > RUN_CACHE_MAX:
+            _RUN_CACHE.popitem(last=False)
+
+
 @app.post("/api/run")
 def run(request: RunRequest, http_request: Request):
     if _rate_limited(http_request):
@@ -349,12 +385,18 @@ def run(request: RunRequest, http_request: Request):
             "status": "error", "kind": "rate_limit", "stdout": "",
             "stderr": RATE_LIMIT_MESSAGE, "exitCode": None, "durationMs": 0,
         }
+    cache_key = _run_cache_key(request.code, request.input)
+    cached = _run_cache_get(cache_key)
+    if cached is not None:
+        cached["resultCached"] = True
+        return cached
     if remote.enabled() and remote.available():
         try:
             status, data = remote.post("/api/run", request.model_dump(), remote.RUN_TIMEOUT)
             # kind "environment" = Docker trên runner đang tắt: chuyển sang chạy trực tiếp.
             if status == 200 and isinstance(data, dict) and data.get("kind") not in ("environment", "busy"):
                 data["via"] = "remote"
+                _run_cache_put(cache_key, data)
                 return data
         except remote.RemoteUnavailable:
             pass  # runner tắt hoặc lỗi: dự phòng bằng chạy trực tiếp ngay trên máy chủ này
@@ -362,7 +404,9 @@ def run(request: RunRequest, http_request: Request):
         busy = _local_guard("/api/run", MEM_NEED_RUN_MB)
         if busy is not None:
             return busy
-        return run_cpp(request.code, request.input)
+        result = run_cpp(request.code, request.input)
+        _run_cache_put(cache_key, result)
+        return result
     except DockerUnavailable as exc:
         return {
             "status": "error", "kind": "environment", "stdout": "",
@@ -373,6 +417,31 @@ def run(request: RunRequest, http_request: Request):
             "status": "error", "kind": "runner", "stdout": "",
             "stderr": str(exc), "exitCode": None, "durationMs": 0,
         }
+
+
+# ---- Đếm lượt xem (ẩn danh) ----
+@app.post("/api/hit")
+def stats_hit(request: Request, peek: int = 0):
+    if not peek:
+        stats.record(_client_key(request), request.headers.get("user-agent", ""))
+    return {"views": stats.total_views()}
+
+
+@app.get("/api/stats")
+def stats_report(request: Request, days: int = 30):
+    if not forum.is_admin(request.headers.get("x-admin-token", "")):
+        return JSONResponse({"status": "error", "message": "Cần mã quản trị."}, status_code=403)
+    try:
+        return stats.report(max(1, min(days, 90)))
+    except Exception as exc:
+        print(f"[stats] lỗi báo cáo: {type(exc).__name__}: {exc}", flush=True)
+        return JSONResponse({"status": "error", "message": "Không đọc được thống kê."}, status_code=503)
+
+
+@app.get("/stats", include_in_schema=False)
+def stats_page():
+    return HTMLResponse((STATIC / "stats.html").read_text(encoding="utf-8"),
+                        headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
 
 @app.post("/api/stress")
