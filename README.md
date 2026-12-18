@@ -195,3 +195,20 @@ Tab **Diễn đàn**: đăng code, like/unlike, bình luận và ghi chú theo t
 - Bảng màu xám trung tính, font hệ thống (Segoe UI / Consolas), bỏ gradient, bóng đổ, bo góc lớn; màu code theo Dark+.
 - Không đổi chữ, tiêu đề, robots/sitemap, JSON-LD (giữ nguyên cho Google).
 - v25: gắn ?v=<thời gian sửa file> vào app.css/app.js để trình duyệt luôn tải bản mới.
+
+## v26 – chống quá tải
+- Cổng vào cho việc nặng (/api/run, stress, diverge, crash, debug/start): tối đa `CPPFLOW_MAX_QUEUE`(6) + số lượt chạy đồng thời đang xử lý; thừa thì từ chối NGAY với lời nhắn thân thiện (trang chủ, Diễn đàn vẫn nhanh).
+- Mỗi người (IP) tối đa `CPPFLOW_MAX_HEAVY_PER_IP`(2) việc nặng cùng lúc; mỗi người chỉ giữ 1 phiên debug (mở phiên mới thì đóng phiên cũ).
+- Phiên debug bỏ trống quá `CPPFLOW_DEBUG_IDLE_SECONDS`(300) giây thì tự đóng để nhả RAM.
+- `/api/health` có thêm mục `load`.
+
+## v27 – tối ưu & chống hết RAM
+- `app/memguard.py`: đọc giới hạn RAM (cgroup / biến CPPFLOW_MEM_LIMIT_MB / Render = 512 MB). Khi RAM trống thấp hơn `CPPFLOW_MEM_NEED_RUN_MB`(230) hoặc `CPPFLOW_MEM_NEED_DEBUG_MB`(260) thì từ chối việc nặng MỚI (tránh bị OOM-kill). Tắt bằng CPPFLOW_MEMGUARD=0.
+- Máy <= 768 MB: tự chỉ chạy 1 việc nặng một lúc và tối đa 2 phiên debug.
+- Nén gzip (JS 111 KB -> 31 KB, CSS 34 -> 7 KB) và cache 1 năm cho file tĩnh có `?v=`.
+- `/api/health` có thêm `load.mem`.
+
+## v28 – Debug nhanh hơn
+- Liệt kê biến toàn cục bằng Python API của GDB (vài ms) thay cho `-symbol-info-variables` (~1,1 giây); vẫn dự phòng bằng lệnh cũ nếu lỗi.
+- Debug dùng chung bộ nhớ đệm biên dịch: cùng code thì lần debug sau bỏ qua bước biên dịch.
+- `unbuf.so` chỉ biên dịch MỘT lần cho cả tiến trình web.
