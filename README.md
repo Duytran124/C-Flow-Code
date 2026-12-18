@@ -222,3 +222,23 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 - Máy phụ kiểu `direct` chỉ dùng khi web chính bận; web chính chết/phụ chết đều không ảnh hưởng nhau.
 - Phiên debug "dính" 1 máy (tiền tố `r0_`, `r1_`). Máy chết giữa chừng -> báo bấm Bắt đầu debug lại.
 - Xem `/api/health` -> `runners` để biết máy phụ có `ok:true` không.
+
+## v30 – Chịu tải + giải thích lỗi tiếng Việt
+
+- Cache kết quả `/api/run` (cùng code + input thì trả ngay, `CPPFLOW_RUN_CACHE`=300 mục; bỏ qua code dùng time/random...).
+- Giao diện tự thử lại tối đa 4 lần khi server báo bận.
+- Giải thích lỗi biên dịch g++ bằng tiếng Việt (`static/compile-vi.js`, chạy trên trình duyệt).
+- Gợi ý đặt `CPPFLOW_MAX_QUEUE=2` trên mọi máy.
+
+## v31 – Vẽ cấu trúc dữ liệu khi debug
+
+- Khung "Cấu trúc dữ liệu" tự hiện khi code có `stack/queue/priority_queue/deque/list/set/map/unordered_*` hoặc struct/class tự trỏ tới chính nó.
+- Danh sách liên kết (đơn/đôi), cây nhị phân, đồ thị nhỏ (tối đa 40 nút) vẽ bằng SVG; con trỏ như `head`, `cur`, `p` hiện thành nhãn trên nút.
+- Lấy dữ liệu bằng script Python trong GDB (`cppflow_structs`), chỉ chạy khi code có cấu trúc phù hợp nên không làm chậm chương trình thường.
+
+## v32 – Đếm lượt xem
+
+- Mỗi lần mở web gọi `POST /api/hit` (bỏ qua bot/UptimeRobot). Người xem được nhận diện ẩn danh bằng hash(ngày + IP + trình duyệt), không lưu IP.
+- Trang quản trị `/stats` (nhập `FORUM_ADMIN_TOKEN`): hôm nay, 7 ngày, 30 ngày, tổng và biểu đồ theo ngày.
+- Tổng lượt xem hiện ở thanh dưới cùng của web.
+- Lưu cùng database với diễn đàn: có `DATABASE_URL` (Neon) thì lưu lâu dài, không thì mất khi web khởi động lại.
