@@ -23,8 +23,14 @@ from pathlib import Path
 
 MODE_ENV = "CPPFLOW_EXEC_MODE"
 
-MAX_CONCURRENT_RUNS = int(os.environ.get("CPPFLOW_MAX_CONCURRENT_RUNS", "2"))
-MAX_DEBUG_SESSIONS = int(os.environ.get("CPPFLOW_MAX_DEBUG_SESSIONS", "3"))
+from app import memguard
+
+# Máy nhỏ (<= 768 MB RAM, ví dụ Render free): mỗi lần biên dịch ~200 MB nên chỉ chạy 1 việc một lúc,
+# tối đa 2 phiên debug (mỗi phiên ~150 MB). Máy lớn hơn thì cho nhiều hơn. Có thể ghi đè bằng biến môi trường.
+_MEM = memguard.limit_mb()
+_SMALL = _MEM is not None and _MEM <= 768
+MAX_CONCURRENT_RUNS = int(os.environ.get("CPPFLOW_MAX_CONCURRENT_RUNS", "1" if _SMALL else "2"))
+MAX_DEBUG_SESSIONS = int(os.environ.get("CPPFLOW_MAX_DEBUG_SESSIONS", "2" if _SMALL else "3"))
 SLOT_WAIT_SECONDS = 20
 
 _DOCKER_CACHE: tuple[float, bool] = (0.0, False)

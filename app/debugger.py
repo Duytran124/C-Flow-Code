@@ -14,14 +14,14 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from app import sandbox
+from app import compile_cache, sandbox
 
 DEBUG_IMAGE = "cpp-flow-debug:local"
 MAX_SOURCE_BYTES = 100_000
 MAX_INPUT_BYTES = 20_000
 COMPILE_TIMEOUT_SECONDS = 30
 COMMAND_TIMEOUT_SECONDS = 30
-SESSION_TTL_SECONDS = 600
+SESSION_TTL_SECONDS = int(os.environ.get("CPPFLOW_DEBUG_IDLE_SECONDS", "300"))  # phiên không hoạt động quá lâu sẽ bị đóng để nhả RAM
 MAX_ARRAY_ITEMS = 100
 MAX_OUTPUT_BYTES = 20_000
 USER_SOURCE_NAME = "main.cpp"
@@ -61,6 +61,22 @@ def cppflow_dump(path):
         out["error"] = str(exc)
     with open(path, "w") as handle:
         handle.write(json.dumps(out))
+
+
+def cppflow_globals(path):
+    names = []
+    ok = False
+    try:
+        symtab = gdb.selected_frame().find_sal().symtab
+        for blk in (symtab.global_block(), symtab.static_block()):
+            for sym in blk:
+                if sym.is_variable and sym.symtab is not None and sym.symtab.filename.replace("\\\\", "/").rsplit("/", 1)[-1] == "main.cpp":
+                    names.append(sym.name.split("[")[0])
+        ok = True
+    except Exception:
+        ok = False
+    with open(path, "w") as handle:
+        handle.write(json.dumps({"ok": ok, "names": names}))
 
 
 def cppflow_line_entries(path):
@@ -235,6 +251,31 @@ def _mi_bracket_content(text: str, key: str) -> str | None:
             if depth == 0:
                 return text[start:pos]
     return None
+
+
+_UNBUF_LOCK = threading.Lock()
+_UNBUF_SO: bytes | None = None   # nội dung unbuf.so đã biên dịch (giữ trong RAM của web, code người dùng không sửa được)
+_UNBUF_FAILED = False
+
+
+def _install_unbuf(work: Path) -> None:
+    """Đưa unbuf.so vào thư mục phiên. Biên dịch lần đầu rồi giữ lại; lỗi thì bỏ qua (tùy chọn)."""
+    global _UNBUF_SO, _UNBUF_FAILED
+    with _UNBUF_LOCK:
+        if _UNBUF_SO is None and not _UNBUF_FAILED:
+            sandbox.run_limited(
+                ["gcc", "-shared", "-fPIC", "-O0", "unbuf.c", "-o", "unbuf.so"],
+                cwd=work, timeout=10, cpu=10, mem_mb=512,
+                stdout_path=work / "unbuf.txt",
+            )
+            if (work / "unbuf.so").exists():
+                _UNBUF_SO = (work / "unbuf.so").read_bytes()
+            else:
+                _UNBUF_FAILED = True
+            return
+        data = _UNBUF_SO
+    if data:
+        (work / "unbuf.so").write_bytes(data)
 
 
 class DebugSession:
@@ -417,29 +458,40 @@ class DebugSession:
             raise
 
     def _compile_direct(self, work: Path) -> None:
-        """Biên dịch trực tiếp (không Docker) với giới hạn tài nguyên."""
+        """Biên dịch trực tiếp (không Docker) với giới hạn tài nguyên.
+
+        Cùng một code thì lần debug sau dùng lại file đã biên dịch (bộ nhớ đệm), và thư viện unbuf.so
+        chỉ biên dịch MỘT lần cho cả tiến trình web: nhờ vậy "Bắt đầu debug" nhanh hơn nhiều.
+        """
+        flags = ["-std=c++20", "-g3", "-O0", "-fno-omit-frame-pointer", "-Wall", "-Wextra",
+                 *sandbox.pch_include_args()]
+        key = compile_cache.make_key(self._source_code.encode("utf-8"), ["debug", *flags])
         try:
             with sandbox.run_slot():
-                status, timed_out = sandbox.run_limited(
-                    ["g++", "-std=c++20", "-g3", "-O0", "-fno-omit-frame-pointer",
-                     "-Wall", "-Wextra", *sandbox.pch_include_args(),
-                     "main.cpp", "-o", "main"],
-                    cwd=work, timeout=COMPILE_TIMEOUT_SECONDS,
-                    cpu=COMPILE_TIMEOUT_SECONDS, mem_mb=COMPILE_MEM_MB,
-                    stdout_path=work / "compile.txt",
-                )
-                output = sandbox.read_text(work / "compile.txt", 20_000)
-                if timed_out:
-                    raise DebuggerError("Biên dịch quá thời gian cho phép (30 giây).")
-                self._stderr = output
-                if status != 0:
-                    raise DebuggerError(output.strip() or "Biên dịch thất bại, hãy kiểm tra code C++.")
-                # Thư viện unbuf.so là tùy chọn: lỗi thì bỏ qua, không làm hỏng phiên debug.
-                sandbox.run_limited(
-                    ["gcc", "-shared", "-fPIC", "-O0", "unbuf.c", "-o", "unbuf.so"],
-                    cwd=work, timeout=10, cpu=10, mem_mb=512,
-                    stdout_path=work / "unbuf.txt",
-                )
+                cached = compile_cache.get(key)
+                if cached is not None:
+                    binary, output = cached
+                    (work / "main").write_bytes(binary)
+                    os.chmod(work / "main", 0o755)
+                    self._stderr = output
+                else:
+                    status, timed_out = sandbox.run_limited(
+                        ["g++", *flags, "main.cpp", "-o", "main"],
+                        cwd=work, timeout=COMPILE_TIMEOUT_SECONDS,
+                        cpu=COMPILE_TIMEOUT_SECONDS, mem_mb=COMPILE_MEM_MB,
+                        stdout_path=work / "compile.txt",
+                    )
+                    output = sandbox.read_text(work / "compile.txt", 20_000)
+                    if timed_out:
+                        raise DebuggerError("Biên dịch quá thời gian cho phép (30 giây).")
+                    self._stderr = output
+                    if status != 0:
+                        raise DebuggerError(output.strip() or "Biên dịch thất bại, hãy kiểm tra code C++.")
+                    try:
+                        compile_cache.put(key, (work / "main").read_bytes(), output)
+                    except OSError:
+                        pass
+                _install_unbuf(work)
         except sandbox.Busy as exc:
             raise DebuggerError(str(exc)) from exc
 
@@ -941,9 +993,25 @@ class DebugSession:
                     symbol_names |= self._global_symbol_cache
                     result = ""
                 else:
-                    result, _ = self._mi_command(
-                        "-symbol-info-variables"
-                    )
+                    result = ""
+                    fast_ok = False
+                    try:  # đường nhanh (vài ms); lỗi thì dùng -symbol-info-variables như cũ
+                        gpath = Path(self._temp_dir) / "globals.json"
+                        gpath.unlink(missing_ok=True)
+                        self._mi_command(
+                            f'-interpreter-exec console "python cppflow_globals(\'{self._wd}/globals.json\')"'
+                        )
+                        if gpath.exists():
+                            ginfo = json.loads(gpath.read_text(encoding="utf-8"))
+                            if ginfo.get("ok"):
+                                for gname in ginfo.get("names", []):
+                                    if re.fullmatch(r"[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*", gname):
+                                        symbol_names.add(gname)
+                                fast_ok = True
+                    except Exception as exc:
+                        print(f"[DEBUG GLOBALS FAST] {exc}", flush=True)
+                    if not fast_ok:
+                        result, _ = self._mi_command("-symbol-info-variables")
 
                 if result and "^error" not in result:
                     # Phân tích từng nhóm symbols=[...].

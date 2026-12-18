@@ -7,11 +7,12 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import remote, sandbox
+from app import memguard, remote, sandbox
 from app.runner import run_cpp, DockerUnavailable, RunnerError
 from app.stress import run_stress
 from app.diverge import run_diverge
@@ -30,6 +31,21 @@ STATIC = ROOT / "static"
 
 app = FastAPI(title="C++ Flow", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def static_cache(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/static/") and response.status_code == 200:
+        if request.query_params.get("v"):  # địa chỉ có số phiên bản: đổi file thì đổi số, nên cho lưu rất lâu
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+app.add_middleware(GZipMiddleware, minimum_size=800)  # nén HTML/CSS/JS/JSON: tải nhanh hơn, tốn ít băng thông
 
 # Vai trò "runner": nếu đặt CPPFLOW_RUNNER_TOKEN thì mọi lời gọi /api/* (trừ /api/health)
 # phải kèm header X-Runner-Token đúng. Dùng cho máy chạy Docker mà web công khai gọi tới.
@@ -89,6 +105,66 @@ def _rate_limited(request: Request) -> bool:
 
 
 RATE_LIMIT_MESSAGE = "Bạn thao tác quá nhanh. Hãy đợi một chút rồi thử lại."
+
+
+# --- Chống quá tải: cổng vào cho các việc NẶNG (biên dịch / chạy / debug) -------------------------
+# Máy free rất yếu. Nếu để mọi yêu cầu cùng chen vào, các luồng xử lý bị chiếm hết và CẢ WEB (kể cả
+# trang chủ) đứng im. Ở đây ta chỉ cho tối đa HEAVY_CAP việc nặng "đang ở trong hệ thống"
+# (đang chạy + đang xếp hàng); yêu cầu thừa bị từ chối NGAY với lời nhắn thân thiện, nên trang chủ,
+# Diễn đàn và Google vẫn vào bình thường. Mỗi người (IP) cũng chỉ được MAX_HEAVY_PER_IP việc cùng lúc.
+HEAVY_PATHS = {"/api/run", "/api/stress", "/api/diverge", "/api/crash", "/api/debug/start"}
+MAX_QUEUE = int(os.environ.get("CPPFLOW_MAX_QUEUE", "6"))
+HEAVY_CAP = max(1, sandbox.MAX_CONCURRENT_RUNS) + max(0, MAX_QUEUE)
+MAX_HEAVY_PER_IP = int(os.environ.get("CPPFLOW_MAX_HEAVY_PER_IP", "2"))
+MEM_NEED_RUN_MB = float(os.environ.get("CPPFLOW_MEM_NEED_RUN_MB", "230"))      # RAM trống tối thiểu để nhận thêm 1 lượt biên dịch/chạy
+MEM_NEED_DEBUG_MB = float(os.environ.get("CPPFLOW_MEM_NEED_DEBUG_MB", "260"))  # ... để mở thêm 1 phiên debug
+_HEAVY = {"inflight": 0, "rejected": 0}
+_HEAVY_BY_IP: dict[str, int] = defaultdict(int)  # chỉ được đọc/ghi trong vòng lặp sự kiện (không cần khóa)
+
+
+def _busy_response(path: str, message: str):
+    headers = {"Retry-After": "10"}
+    if path == "/api/debug/start":
+        return JSONResponse({"detail": message}, status_code=503, headers=headers)
+    if path == "/api/run":
+        body = {"status": "error", "kind": "busy", "stdout": "", "stderr": message, "exitCode": None, "durationMs": 0}
+    else:
+        body = {"status": "error", "kind": "busy", "message": message}
+    return JSONResponse(body, headers=headers)
+
+
+@app.middleware("http")
+async def heavy_admission(request: Request, call_next):
+    path = request.url.path
+    if request.method != "POST" or path not in HEAVY_PATHS:
+        return await call_next(request)
+    trusted = bool(RUNNER_TOKEN) and hmac.compare_digest(
+        request.headers.get("x-runner-token", "").encode("utf-8"), RUNNER_TOKEN.encode("utf-8"))
+    ip = None if trusted else _client_key(request)  # web công khai của bạn gọi runner: đã giới hạn từng người ở phía web
+    if ip is not None and MAX_HEAVY_PER_IP > 0 and _HEAVY_BY_IP[ip] >= MAX_HEAVY_PER_IP:
+        _HEAVY["rejected"] += 1
+        return _busy_response(path, "Bạn đang có yêu cầu chạy khác chưa xong. Hãy đợi nó xong rồi thử lại nhé.")
+    need = MEM_NEED_DEBUG_MB if path == "/api/debug/start" else MEM_NEED_RUN_MB
+    if path == "/api/debug/start" and ip is not None and ip in _DEBUG_OWNER:
+        need -= 150  # người này đang giữ 1 phiên cũ sẽ bị đóng khi mở phiên mới, nên được tính bù RAM
+    if not memguard.enough_for(need):  # sắp hết RAM: từ chối việc nặng MỚI để web không bị hệ điều hành "giết"
+        _HEAVY["rejected"] += 1
+        return _busy_response(path, "Máy chủ đang gần hết bộ nhớ vì nhiều người dùng cùng lúc. Bạn thử lại sau ít giây nhé.")
+    if _HEAVY["inflight"] >= HEAVY_CAP:
+        _HEAVY["rejected"] += 1
+        return _busy_response(
+            path, f"Web đang rất đông ({_HEAVY['inflight']} yêu cầu đang xử lý). Bạn thử lại sau ít giây nhé.")
+    _HEAVY["inflight"] += 1
+    if ip is not None:
+        _HEAVY_BY_IP[ip] += 1
+    try:
+        return await call_next(request)
+    finally:
+        _HEAVY["inflight"] -= 1
+        if ip is not None:
+            _HEAVY_BY_IP[ip] -= 1
+            if _HEAVY_BY_IP[ip] <= 0:
+                _HEAVY_BY_IP.pop(ip, None)
 
 
 class RunRequest(BaseModel):
@@ -222,12 +298,17 @@ def index(request: Request):
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
+def _load() -> dict:
+    return {"heavy": _HEAVY["inflight"], "cap": HEAVY_CAP, "rejected": _HEAVY["rejected"],
+            "busy": _HEAVY["inflight"] >= HEAVY_CAP, "mem": memguard.snapshot().as_dict()}
+
+
 @app.get("/api/health")
 def health():
     if remote.enabled() and remote.available():
         return {
             "ok": True, "service": "cpp-flow", "runner": "docker", "remote": True,
-            "ready": True, "debugger": "gdb-docker",
+            "ready": True, "debugger": "gdb-docker", "load": _load(),
         }
     info = sandbox.describe()
     return {
@@ -238,6 +319,7 @@ def health():
         "remoteConfigured": remote.enabled(),
         "ready": info["ready"],
         "debugger": f"gdb-{info['mode']}",
+        "load": _load(),
     }
 
 
@@ -426,6 +508,10 @@ def crash(request: CrashRequest, http_request: Request):
         return {"status": "error", "kind": "runner", "message": str(exc)}
 
 
+_DEBUG_OWNER: dict[str, str] = {}
+_DEBUG_OWNER_LOCK = threading.Lock()
+
+
 @app.post("/api/debug/start")
 def debug_start(request: DebugRequest, http_request: Request):
     if _rate_limited(http_request):
@@ -443,8 +529,23 @@ def debug_start(request: DebugRequest, http_request: Request):
             # Các trường hợp khác (Docker tắt trên runner...): dự phòng chạy trực tiếp.
         except remote.RemoteUnavailable:
             pass
+    owner = None if getattr(http_request.state, "trusted", False) else _client_key(http_request)
+    if owner is not None:  # mỗi người chỉ giữ 1 phiên debug: bắt đầu phiên mới thì đóng phiên cũ (giải phóng RAM)
+        with _DEBUG_OWNER_LOCK:
+            previous = _DEBUG_OWNER.pop(owner, None)
+        if previous:
+            try:
+                debug_stop(previous)
+            except Exception:
+                pass
     try:
-        return start_debug(request.code, request.input)
+        snapshot = start_debug(request.code, request.input)
+        if owner is not None and isinstance(snapshot, dict) and snapshot.get("sessionId"):
+            with _DEBUG_OWNER_LOCK:
+                if len(_DEBUG_OWNER) > 5000:
+                    _DEBUG_OWNER.clear()
+                _DEBUG_OWNER[owner] = snapshot["sessionId"]
+        return snapshot
     except DebugDockerUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except DebuggerError as exc:
