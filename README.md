@@ -212,3 +212,13 @@ Tab **Diễn đàn**: đăng code, like/unlike, bình luận và ghi chú theo t
 - Liệt kê biến toàn cục bằng Python API của GDB (vài ms) thay cho `-symbol-info-variables` (~1,1 giây); vẫn dự phòng bằng lệnh cũ nếu lỗi.
 - Debug dùng chung bộ nhớ đệm biên dịch: cùng code thì lần debug sau bỏ qua bước biên dịch.
 - `unbuf.so` chỉ biên dịch MỘT lần cho cả tiến trình web.
+
+## v29 – Nhiều máy chạy phụ (multi-runner)
+
+Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đang bận.
+
+- Máy phụ = 1 Render free khác (cùng repo, Docker). Đặt `CPPFLOW_RUNNER_TOKEN=<chuỗi bí mật dài>` trên máy phụ.
+- Web chính đặt `CPPFLOW_REMOTE_RUNNER_URL=https://may-phu.onrender.com` (nhiều máy: ngăn cách bằng dấu phẩy, có thể kèm runner Docker trên PC qua ngrok) và `CPPFLOW_REMOTE_RUNNER_TOKEN=<cùng chuỗi>`.
+- Máy phụ kiểu `direct` chỉ dùng khi web chính bận; web chính chết/phụ chết đều không ảnh hưởng nhau.
+- Phiên debug "dính" 1 máy (tiền tố `r0_`, `r1_`). Máy chết giữa chừng -> báo bấm Bắt đầu debug lại.
+- Xem `/api/health` -> `runners` để biết máy phụ có `ok:true` không.
