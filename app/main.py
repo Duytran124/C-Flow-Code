@@ -53,7 +53,7 @@ RUNNER_TOKEN = os.environ.get("CPPFLOW_RUNNER_TOKEN", "").strip()
 
 # Vai trò "web công khai": nếu có mật khẩu runner trong biến môi trường, không cho code người dùng
 # (cùng user, chế độ trực tiếp) đọc được nó qua /proc.
-if remote.TOKEN:
+if remote.TOKEN or RUNNER_TOKEN:
     sandbox.protect_process()
 
 
@@ -133,6 +133,22 @@ def _busy_response(path: str, message: str):
     return JSONResponse(body, headers=headers)
 
 
+def _local_busy() -> bool:
+    """Máy chính đang bận? (có người khác đang chạy trước, hoặc sắp hết RAM) -> được phép nhờ runner phụ."""
+    return _HEAVY["inflight"] > max(1, sandbox.MAX_CONCURRENT_RUNS) or not memguard.enough_for(MEM_NEED_RUN_MB)
+
+
+remote.set_local_busy(_local_busy)
+
+
+def _local_guard(path: str, need: float):
+    """Trước khi chạy NGAY TRÊN máy này (không có runner): còn đủ RAM không? Không đủ thì báo bận thay vì liều."""
+    if memguard.enough_for(need):
+        return None
+    _HEAVY["rejected"] += 1
+    return _busy_response(path, "Máy chủ đang gần hết bộ nhớ vì nhiều người dùng cùng lúc. Bạn thử lại sau ít giây nhé.")
+
+
 @app.middleware("http")
 async def heavy_admission(request: Request, call_next):
     path = request.url.path
@@ -147,10 +163,11 @@ async def heavy_admission(request: Request, call_next):
     need = MEM_NEED_DEBUG_MB if path == "/api/debug/start" else MEM_NEED_RUN_MB
     if path == "/api/debug/start" and ip is not None and ip in _DEBUG_OWNER:
         need -= 150  # người này đang giữ 1 phiên cũ sẽ bị đóng khi mở phiên mới, nên được tính bù RAM
-    if not memguard.enough_for(need):  # sắp hết RAM: từ chối việc nặng MỚI để web không bị hệ điều hành "giết"
+    remote_ok = remote.any_ok()  # có runner khác gánh bớt thì máy này không cần giữ chặt như khi chạy một mình
+    if not remote_ok and not memguard.enough_for(need):  # sắp hết RAM: từ chối việc nặng MỚI để web không bị hệ điều hành "giết"
         _HEAVY["rejected"] += 1
         return _busy_response(path, "Máy chủ đang gần hết bộ nhớ vì nhiều người dùng cùng lúc. Bạn thử lại sau ít giây nhé.")
-    if _HEAVY["inflight"] >= HEAVY_CAP:
+    if _HEAVY["inflight"] >= HEAVY_CAP + remote.extra_capacity():
         _HEAVY["rejected"] += 1
         return _busy_response(
             path, f"Web đang rất đông ({_HEAVY['inflight']} yêu cầu đang xử lý). Bạn thử lại sau ít giây nhé.")
@@ -234,7 +251,8 @@ def _remote_session_call(session_id: str, action: str, payload: dict):
         raise HTTPException(status_code=404, detail="Phiên debug không tồn tại.")
     try:
         status, data = remote.post(
-            f"/api/debug/{real_id}/{action}", payload, remote.STEP_TIMEOUT
+            f"/api/debug/{real_id}/{action}", payload, remote.STEP_TIMEOUT,
+            runner=remote.session_runner(session_id),
         )
     except remote.RemoteUnavailable as exc:
         raise HTTPException(
@@ -305,10 +323,10 @@ def _load() -> dict:
 
 @app.get("/api/health")
 def health():
-    if remote.enabled() and remote.available():
+    if remote.enabled() and remote.docker_available():
         return {
             "ok": True, "service": "cpp-flow", "runner": "docker", "remote": True,
-            "ready": True, "debugger": "gdb-docker", "load": _load(),
+            "ready": True, "debugger": "gdb-docker", "load": _load(), "runners": remote.status(),
         }
     info = sandbox.describe()
     return {
@@ -320,6 +338,7 @@ def health():
         "ready": info["ready"],
         "debugger": f"gdb-{info['mode']}",
         "load": _load(),
+        "runners": remote.status(),
     }
 
 
@@ -334,12 +353,15 @@ def run(request: RunRequest, http_request: Request):
         try:
             status, data = remote.post("/api/run", request.model_dump(), remote.RUN_TIMEOUT)
             # kind "environment" = Docker trên runner đang tắt: chuyển sang chạy trực tiếp.
-            if status == 200 and isinstance(data, dict) and data.get("kind") != "environment":
+            if status == 200 and isinstance(data, dict) and data.get("kind") not in ("environment", "busy"):
                 data["via"] = "remote"
                 return data
         except remote.RemoteUnavailable:
             pass  # runner tắt hoặc lỗi: dự phòng bằng chạy trực tiếp ngay trên máy chủ này
     try:
+        busy = _local_guard("/api/run", MEM_NEED_RUN_MB)
+        if busy is not None:
+            return busy
         return run_cpp(request.code, request.input)
     except DockerUnavailable as exc:
         return {
@@ -360,12 +382,15 @@ def stress(request: StressRequest, http_request: Request):
     if remote.enabled() and remote.available():
         try:
             status, data = remote.post("/api/stress", request.model_dump(), remote.RUN_TIMEOUT)
-            if status == 200 and isinstance(data, dict) and data.get("kind") != "environment":
+            if status == 200 and isinstance(data, dict) and data.get("kind") not in ("environment", "busy"):
                 data["via"] = "remote"
                 return data
         except remote.RemoteUnavailable:
             pass  # runner tắt: dự phòng chạy trực tiếp trên máy chủ này
     try:
+        busy = _local_guard("/api/stress", MEM_NEED_RUN_MB)
+        if busy is not None:
+            return busy
         return run_stress(request.mine, request.brute, request.gen, request.tests, request.start)
     except DockerUnavailable as exc:
         return {"status": "error", "kind": "environment", "message": str(exc)}
@@ -380,12 +405,15 @@ def diverge(request: DivergeRequest, http_request: Request):
     if remote.enabled() and remote.available():
         try:
             status, data = remote.post("/api/diverge", request.model_dump(), remote.RUN_TIMEOUT)
-            if status == 200 and isinstance(data, dict) and data.get("kind") != "environment":
+            if status == 200 and isinstance(data, dict) and data.get("kind") not in ("environment", "busy"):
                 data["via"] = "remote"
                 return data
         except remote.RemoteUnavailable:
             pass
     try:
+        busy = _local_guard("/api/diverge", MEM_NEED_RUN_MB)
+        if busy is not None:
+            return busy
         return run_diverge(request.mine, request.brute, request.input)
     except DockerUnavailable as exc:
         return {"status": "error", "kind": "environment", "message": str(exc)}
@@ -495,12 +523,15 @@ def crash(request: CrashRequest, http_request: Request):
     if remote.enabled() and remote.available():
         try:
             status, data = remote.post("/api/crash", request.model_dump(), remote.RUN_TIMEOUT)
-            if status == 200 and isinstance(data, dict) and data.get("kind") != "environment":
+            if status == 200 and isinstance(data, dict) and data.get("kind") not in ("environment", "busy"):
                 data["via"] = "remote"
                 return data
         except remote.RemoteUnavailable:
             pass
     try:
+        busy = _local_guard("/api/crash", MEM_NEED_RUN_MB)
+        if busy is not None:
+            return busy
         return run_crash(request.code, request.input)
     except DockerUnavailable as exc:
         return {"status": "error", "kind": "environment", "message": str(exc)}
@@ -539,6 +570,9 @@ def debug_start(request: DebugRequest, http_request: Request):
             except Exception:
                 pass
     try:
+        busy = _local_guard("/api/debug/start", MEM_NEED_DEBUG_MB)
+        if busy is not None:
+            return busy
         snapshot = start_debug(request.code, request.input)
         if owner is not None and isinstance(snapshot, dict) and snapshot.get("sessionId"):
             with _DEBUG_OWNER_LOCK:

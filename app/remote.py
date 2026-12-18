@@ -1,11 +1,15 @@
-"""Chuyển việc chạy code sang một "runner" Docker đặt ở nơi khác (ví dụ máy cá nhân qua ngrok).
+"""Chuyển việc chạy code sang một hoặc NHIỀU "runner" đặt ở nơi khác.
 
-Dùng cho web công khai (Render): nếu runner đang bật thì chạy code bằng Docker trên máy đó,
-nếu runner tắt hoặc không trả lời thì web tự chạy trực tiếp như bình thường.
+Runner có 2 loại (web tự nhận biết qua /api/health của runner):
+  - "docker": máy cá nhân chạy Docker (ví dụ qua ngrok). Mạnh và cô lập tốt hơn, nên LUÔN được ưu tiên khi đang bật.
+  - "direct": một web C-Flow-Code khác (ví dụ Render thứ hai) chạy trực tiếp. Chỉ dùng để GIÚP khi máy chính đang bận.
+Nếu không runner nào dùng được thì web chính tự chạy như bình thường, nên runner phụ chết cũng không sao.
 
-Cấu hình trên web công khai (biến môi trường):
-  CPPFLOW_REMOTE_RUNNER_URL    địa chỉ https của runner, ví dụ https://ten-ban.ngrok-free.app
-  CPPFLOW_REMOTE_RUNNER_TOKEN  mật khẩu dùng chung với runner (đặt giá trị dài, ngẫu nhiên)
+Cấu hình trên web chính (biến môi trường):
+  CPPFLOW_REMOTE_RUNNER_URL    địa chỉ https của runner; có thể ghi NHIỀU địa chỉ, cách nhau bằng dấu phẩy hoặc khoảng trắng
+  CPPFLOW_REMOTE_RUNNER_TOKEN  mật khẩu dùng chung với MỌI runner (đặt giá trị dài, ngẫu nhiên)
+  CPPFLOW_REMOTE_ALLOW_DIRECT  đặt 0 nếu KHÔNG muốn dùng runner loại "direct" (mặc định 1)
+Trên mỗi runner phụ đặt CPPFLOW_RUNNER_TOKEN = cùng mật khẩu ở trên (nên API của nó chỉ web chính gọi được).
 """
 from __future__ import annotations
 
@@ -17,34 +21,82 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, Callable
 
-URL = os.environ.get("CPPFLOW_REMOTE_RUNNER_URL", "").strip().rstrip("/")
+_RAW_URLS = os.environ.get("CPPFLOW_REMOTE_RUNNER_URL", "")
+URLS: list[str] = []
+for _part in re.split(r"[\s,;]+", _RAW_URLS.strip()):
+    _part = _part.strip().rstrip("/")
+    if _part and _part not in URLS:
+        URLS.append(_part)
+URL = URLS[0] if URLS else ""  # giữ lại cho mã cũ
 TOKEN = os.environ.get("CPPFLOW_REMOTE_RUNNER_TOKEN", "").strip()
 
 # Đặt CPPFLOW_REMOTE_DEBUG=0 để chỉ chuyển nút "Chạy C++" sang runner, còn debug vẫn chạy trên web công khai.
 # (Container debug trên runner dùng quyền ptrace và seccomp lỏng hơn container chạy thường.)
 DEBUG_ENABLED = os.environ.get("CPPFLOW_REMOTE_DEBUG", "1").strip() != "0"
+ALLOW_DIRECT = os.environ.get("CPPFLOW_REMOTE_ALLOW_DIRECT", "1").strip() != "0"
 
-SESSION_PREFIX = "r_"  # Gắn vào sessionId của phiên debug chạy trên runner từ xa.
 HEALTH_TIMEOUT = 3
 RUN_TIMEOUT = 75
 START_TIMEOUT = 75
 STEP_TIMEOUT = 45
-HEALTH_CACHE_SECONDS = 8
+HEALTH_INTERVAL_DOCKER = 8      # giây giữa các lần kiểm tra runner Docker
+HEALTH_INTERVAL_DIRECT = 20     # runner phụ: kiểm tra thưa hơn (việc kiểm tra cũng giữ cho nó không ngủ)
+RETRY_WITHIN_SECONDS = 5        # chỉ thử runner khác nếu lỗi kết nối xảy ra NHANH (tránh chờ gấp đôi)
 MAX_RESPONSE_BYTES = 2_000_000
 
+_SESSION_RE = re.compile(r"^r(\d*)_(.*)$")
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
-_CACHE: tuple[float, bool] = (0.0, False)
 _LOCK = threading.Lock()
+_TL = threading.local()
 
 
 class RemoteUnavailable(RuntimeError):
     """Runner từ xa không dùng được (tắt, sai mật khẩu, lỗi mạng...)."""
 
 
+class _Runner:
+    def __init__(self, index: int, url: str):
+        self.index = index
+        self.url = url
+        self.ok = False
+        self.kind = ""           # "docker" | "direct"
+        self.heavy = 0
+        self.inflight = 0        # số việc web chính đang gửi tới runner này (đếm tức thời)
+        self.cap = 8
+        self.free_mb: float | None = None
+        self.checked = 0.0
+
+    def load(self) -> int:
+        return max(self.heavy, self.inflight)
+
+    def ratio(self) -> float:
+        return self.load() / max(1, self.cap)
+
+    def has_room(self) -> bool:
+        return self.ok and self.load() < self.cap and (self.free_mb is None or self.free_mb >= 150)
+
+    def usable_kind(self) -> bool:
+        return self.kind == "docker" or (self.kind == "direct" and ALLOW_DIRECT)
+
+    def info(self) -> dict:
+        return {"index": self.index, "kind": self.kind or "?", "ok": self.ok, "heavy": self.heavy, "cap": self.cap}
+
+
+RUNNERS: list[_Runner] = [_Runner(i, u) for i, u in enumerate(URLS)]
+_LOCAL_BUSY: Callable[[], bool] = lambda: False
+_THREAD_STARTED = False
+
+
 def enabled() -> bool:
-    return bool(URL and TOKEN)
+    return bool(RUNNERS and TOKEN)
+
+
+def set_local_busy(fn: Callable[[], bool]) -> None:
+    """Web chính cho biết "máy mình đang bận" để quyết định có nhờ runner phụ (direct) không."""
+    global _LOCAL_BUSY
+    _LOCAL_BUSY = fn
 
 
 def _log(message: str) -> None:
@@ -52,10 +104,10 @@ def _log(message: str) -> None:
     print(f"[remote-runner] {message}", file=sys.stderr, flush=True)
 
 
-def _request(method: str, path: str, payload: Any, timeout: float) -> tuple[int, Any]:
+def _request(runner: _Runner, method: str, path: str, payload: Any, timeout: float) -> tuple[int, Any]:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     request = urllib.request.Request(
-        URL + path,
+        runner.url + path,
         data=data,
         method=method,
         headers={
@@ -80,62 +132,181 @@ def _request(method: str, path: str, payload: Any, timeout: float) -> tuple[int,
         raise RemoteUnavailable(f"runner trả về dữ liệu không phải JSON (HTTP {status})") from exc
 
 
-def _set_available(value: bool) -> None:
-    global _CACHE
+def _check(runner: _Runner) -> None:
+    """Hỏi /api/health của một runner và cập nhật trạng thái (chạy trong luồng nền, không chặn người dùng)."""
+    try:
+        status, data = _request(runner, "GET", "/api/health", None, HEALTH_TIMEOUT)
+        good = status == 200 and isinstance(data, dict) and bool(data.get("ok")) and bool(data.get("ready"))
+        kind = data.get("runner") if isinstance(data, dict) else ""
+        if good and kind in ("docker", "direct"):
+            load = data.get("load") if isinstance(data.get("load"), dict) else {}
+            mem = load.get("mem") if isinstance(load.get("mem"), dict) else {}
+            with _LOCK:
+                runner.ok, runner.kind = True, kind
+                runner.heavy = int(load.get("heavy", 0) or 0)
+                runner.cap = max(1, int(load.get("cap", 8) or 8))
+                runner.free_mb = float(mem["freeMb"]) if mem.get("freeMb") is not None else None
+                runner.checked = time.monotonic()
+            return
+    except (RemoteUnavailable, ValueError, TypeError):
+        pass
     with _LOCK:
-        _CACHE = (time.monotonic(), value)
+        runner.ok = False
+        runner.checked = time.monotonic()
 
 
-def available() -> bool:
-    """Runner có đang bật, nhận đúng mật khẩu và dùng được Docker không (cache vài giây)."""
+def _loop() -> None:
+    while True:
+        for runner in RUNNERS:
+            interval = HEALTH_INTERVAL_DOCKER if runner.kind != "direct" else HEALTH_INTERVAL_DIRECT
+            if time.monotonic() - runner.checked >= interval:
+                _check(runner)
+        time.sleep(2)
+
+
+def _ensure_thread() -> None:
+    global _THREAD_STARTED
+    if _THREAD_STARTED or not enabled():
+        return
+    with _LOCK:
+        if _THREAD_STARTED:
+            return
+        _THREAD_STARTED = True
+    threading.Thread(target=_loop, name="remote-health", daemon=True).start()
+
+
+def _candidates(local_busy: bool) -> list[_Runner]:
+    """Runner nên thử, theo thứ tự ưu tiên: Docker (mọi lúc), rồi runner phụ direct (chỉ khi máy chính bận)."""
+    with _LOCK:
+        docker = sorted((r for r in RUNNERS if r.has_room() and r.kind == "docker"), key=lambda r: r.ratio())
+        direct = sorted((r for r in RUNNERS if r.has_room() and r.kind == "direct" and ALLOW_DIRECT), key=lambda r: r.ratio())
+    return docker + (direct if local_busy else [])
+
+
+def available(local_busy: bool | None = None) -> bool:
+    """Có runner dùng được cho việc này không? (Docker mọi lúc; runner phụ chỉ khi máy chính đang bận.)"""
     if not enabled():
         return False
+    _ensure_thread()
+    busy = _LOCAL_BUSY() if local_busy is None else local_busy
+    chosen = _candidates(busy)
+    _TL.selected = chosen[0].index if chosen else None
+    return bool(chosen)
+
+
+def docker_available() -> bool:
+    """Chỉ tính runner Docker (dùng để hiện nhãn "chạy bằng Docker" ở thanh trạng thái)."""
+    if not enabled():
+        return False
+    _ensure_thread()
     with _LOCK:
-        checked_at, value = _CACHE
-    if time.monotonic() - checked_at < HEALTH_CACHE_SECONDS:
-        return value
-    try:
-        status, data = _request("GET", "/api/health", None, HEALTH_TIMEOUT)
-        ok = (
-            status == 200
-            and isinstance(data, dict)
-            and bool(data.get("ok"))
-            and bool(data.get("ready"))
-            and data.get("runner") == "docker"
-        )
-    except RemoteUnavailable:
-        ok = False
-    _set_available(ok)
-    return ok
+        return any(r.ok and r.kind == "docker" for r in RUNNERS)
 
 
-def post(path: str, payload: Any, timeout: float) -> tuple[int, Any]:
-    """POST tới runner. Ném RemoteUnavailable nếu runner không dùng được."""
-    try:
-        status, data = _request("POST", path, payload, timeout)
-    except RemoteUnavailable:
-        _set_available(False)
-        raise
-    if status in (401, 403, 502, 503, 504):
-        if status in (401, 403):
-            _log("runner từ chối mật khẩu (HTTP %d): kiểm tra CPPFLOW_REMOTE_RUNNER_TOKEN" % status)
-        _set_available(False)
-        raise RemoteUnavailable(f"runner không sẵn sàng (HTTP {status})")
-    return status, data
+def any_ok() -> bool:
+    """Có bất kỳ runner nào đang sống và còn chỗ không (để cổng vào web chính nới giới hạn)."""
+    if not enabled():
+        return False
+    _ensure_thread()
+    with _LOCK:
+        return any(r.ok and r.usable_kind() and (r.kind == "docker" or r.has_room()) for r in RUNNERS)
+
+
+def extra_capacity() -> int:
+    """Số việc nặng có thể "gửi đi" thêm nhờ các runner đang sống."""
+    if not enabled():
+        return 0
+    with _LOCK:
+        return sum(r.cap for r in RUNNERS if r.ok and r.usable_kind())
+
+
+def status() -> list[dict]:
+    with _LOCK:
+        return [r.info() for r in RUNNERS]
+
+
+def _mark_down(runner: _Runner) -> None:
+    with _LOCK:
+        runner.ok = False
+        runner.checked = time.monotonic()
+
+
+def post(path: str, payload: Any, timeout: float, runner: int | None = None) -> tuple[int, Any]:
+    """POST tới runner. Ném RemoteUnavailable nếu không runner nào dùng được.
+
+    runner=None: chọn runner đã được available() chọn (hoặc chọn lại), nếu lỗi kết nối nhanh thì thử runner kế tiếp.
+    runner=N: chỉ dùng đúng runner N (dành cho phiên debug đã gắn với một runner).
+    """
+    if runner is not None:
+        order = [RUNNERS[runner]] if 0 <= runner < len(RUNNERS) else []
+    else:
+        selected = getattr(_TL, "selected", None)
+        chosen = _candidates(_LOCAL_BUSY())
+        if selected is not None:  # ưu tiên đúng runner mà available() vừa chọn
+            chosen.sort(key=lambda r: r.index != selected)
+        order = chosen
+    if not order:
+        raise RemoteUnavailable("không có runner nào sẵn sàng")
+    last: Exception | None = None
+    busy_reply: tuple[int, Any] | None = None
+    for item in order:
+        started = time.monotonic()
+        with _LOCK:
+            item.inflight += 1
+        try:
+            status_code, data = _request(item, "POST", path, payload, timeout)
+        except RemoteUnavailable as exc:
+            _mark_down(item)
+            last = exc
+            if runner is not None or time.monotonic() - started > RETRY_WITHIN_SECONDS:
+                raise
+            continue
+        finally:
+            with _LOCK:
+                item.inflight -= 1
+        is_busy = isinstance(data, dict) and (
+            data.get("kind") == "busy" or (status_code == 503 and "detail" in data))  # runner còn sống nhưng đang đầy
+        if is_busy:
+            with _LOCK:
+                item.heavy = max(item.heavy, item.cap)  # coi như đầy cho tới lần kiểm tra sức khỏe kế tiếp
+            busy_reply = (status_code, data)
+            if runner is not None:
+                return busy_reply
+            continue
+        if status_code in (401, 403, 502, 503, 504):
+            if status_code in (401, 403):
+                _log("runner từ chối mật khẩu (HTTP %d): kiểm tra CPPFLOW_REMOTE_RUNNER_TOKEN" % status_code)
+            _mark_down(item)
+            last = RemoteUnavailable(f"runner không sẵn sàng (HTTP {status_code})")
+            if runner is not None or time.monotonic() - started > RETRY_WITHIN_SECONDS:
+                raise last
+            continue
+        _TL.last = item.index
+        return status_code, data
+    if busy_reply is not None:
+        return busy_reply  # mọi runner đều đang đầy: trả lời "bận" để web chính tự quyết (thường là chạy trên máy mình)
+    raise last or RemoteUnavailable("không runner nào trả lời")
 
 
 def tag_session(data: Any) -> Any:
-    """Gắn tiền tố vào sessionId để lần sau biết phiên debug này nằm trên runner từ xa."""
+    """Gắn tiền tố "r<số runner>_" vào sessionId để các bước sau biết phiên debug này nằm trên runner nào."""
     if isinstance(data, dict) and isinstance(data.get("sessionId"), str):
-        data["sessionId"] = SESSION_PREFIX + data["sessionId"]
+        sid = data["sessionId"]
+        data["sessionId"] = f"r{getattr(_TL, 'last', 0)}_{sid}"
     return data
 
 
 def is_remote_session(session_id: str) -> bool:
-    return session_id.startswith(SESSION_PREFIX)
+    return _SESSION_RE.match(session_id) is not None
+
+
+def session_runner(session_id: str) -> int:
+    match = _SESSION_RE.match(session_id)
+    return int(match.group(1)) if match and match.group(1) else 0
 
 
 def real_session_id(session_id: str) -> str | None:
     """sessionId thật trên runner; None nếu sai định dạng (chặn ký tự lạ đưa vào đường dẫn URL)."""
-    real = session_id[len(SESSION_PREFIX):]
+    match = _SESSION_RE.match(session_id)
+    real = match.group(2) if match else ""
     return real if _UUID.match(real) else None
