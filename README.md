@@ -189,3 +189,8 @@ Tab **Diễn đàn**: đăng code, like/unlike, bình luận và ghi chú theo t
 - Thêm favicon `/favicon.svg` và `/favicon.ico` (trước đây 404).
 - Thêm JSON-LD WebSite (name "C++ Flow") để Google hiện đúng tên site.
 - Thêm favicon.png 192x192 (Google đọc PNG ổn định hơn SVG); /favicon.ico trả PNG.
+
+## v24 – giao diện kiểu VS Code
+- Thanh icon bên trái (Chạy/Debug/Tìm lỗi/Diễn đàn), tab main.cpp, thanh trạng thái màu xanh dưới cùng.
+- Bảng màu xám trung tính, font hệ thống (Segoe UI / Consolas), bỏ gradient, bóng đổ, bo góc lớn; màu code theo Dark+.
+- Không đổi chữ, tiêu đề, robots/sitemap, JSON-LD (giữ nguyên cho Google).
