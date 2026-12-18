@@ -331,6 +331,8 @@ let lastRun = {code: "", input: ""};
 let crashButtonLabel = "Giải thích vì sao lỗi";
 
 function resetCrashBox() {
+  $("compile-box").hidden = true;
+  $("compile-box").textContent = "";
   $("crash-box").hidden = true;
   $("crash-box").textContent = "";
   $("explain-crash").hidden = true;
@@ -374,6 +376,37 @@ async function checkHealth() {
   }
 }
 
+function renderCompileHelp(data, code) {
+  const box = $("compile-box");
+  box.textContent = "";
+  box.hidden = true;
+  if (data.kind !== "compile" || !data.stderr || !window.cppflowExplainCompile) return;
+  let items = [];
+  try { items = window.cppflowExplainCompile(data.stderr, code); } catch { items = []; }
+  if (!items.length) return;
+  const add = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; n.innerHTML = html; box.appendChild(n); return n; };
+  add("h3", "", "Giải thích lỗi biên dịch (tiếng Việt)");
+  items.forEach((e, i) => {
+    add("p", "", `<b>${i + 1}. ${e.line ? `Dòng ${e.line}: ` : ""}${e.title}</b><br>${e.why}<br><b>Cách sửa:</b> ${e.fix}`);
+    if (e.src) add("div", "crash-src", esc(e.src));
+  });
+  add("p", "", "Mẹo: hãy sửa lỗi <b>đầu tiên</b> rồi chạy lại, các lỗi phía sau thường chỉ là hệ quả. Thông báo gốc của g++ vẫn ở khung STDERR bên dưới.");
+  box.hidden = false;
+}
+
+async function postRunWithRetry(payload) {
+  // Máy chủ đang đông: báo "bận" -> tự thử lại vài lần thay vì bắt người dùng bấm lại.
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch("/api/run", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+    const data = await response.json();
+    if (data.kind !== "busy" || attempt >= 4) return data;
+    const wait = 3 + attempt * 2;
+    $("run-state").textContent = `Máy chủ đang đông, tự thử lại sau ${wait}s (lần ${attempt + 1}/4)…`;
+    $("stdout").textContent = "Đang xếp hàng… bạn không cần bấm lại.";
+    await new Promise((r) => setTimeout(r, wait * 1000));
+  }
+}
+
 $("run").addEventListener("click", async () => {
   const code = $("code").value;
   if (!code.trim()) {
@@ -395,12 +428,7 @@ $("run").addEventListener("click", async () => {
   $("stderr").classList.remove("empty");
 
   try {
-    const response = await fetch("/api/run", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({code, input: $("stdin").value, mode: currentMode})
-    });
-    const data = await response.json();
+    const data = await postRunWithRetry({code, input: $("stdin").value, mode: currentMode});
     $("stdout").textContent = data.stdout || "(không có output)";
     $("stderr").textContent = data.stderr || (data.status === "success" ? "Không có lỗi." : "Có lỗi nhưng không có thông báo chi tiết.");
     $("stderr").classList.toggle("empty", !data.stderr);
@@ -410,6 +438,7 @@ $("run").addEventListener("click", async () => {
     $("exit-code").textContent = `Exit code: ${data.exitCode ?? "—"}`;
     showDuration(data);
     resetCrashBox();
+    renderCompileHelp(data, code);
     lastRun = {code, input: $("stdin").value};
     // Có nút cả khi chạy "thành công": nhiều lỗi (vượt mảng...) không crash mà chỉ làm kết quả sai.
     $("explain-crash").hidden = !["runtime", "ok"].includes(data.kind);
@@ -692,12 +721,199 @@ function renderDebugArrays(rows) {
   container.replaceChildren(fragment);
 }
 
+
+// ---------- Vẽ cấu trúc dữ liệu: danh sách liên kết, cây, stack/queue/map/set ----------
+const DS_NS = "http://www.w3.org/2000/svg";
+
+function dsNodeLines(node) {
+  const lab = node.label || [];
+  if (node.bad) return ["?"];
+  if (!lab.length) return ["•"];
+  return lab.length === 1 ? [String(lab[0][1])] : lab.map(([k, v]) => `${k}=${v}`);
+}
+
+function dsBoxSize(lines) {
+  const w = Math.max(48, Math.min(150, 8 * Math.max(...lines.map((l) => l.length)) + 18));
+  return {w, h: Math.max(34, 14 * lines.length + 14)};
+}
+
+function dsTreeLayout(nodes, rootId, fwd) {
+  const pos = {}, visiting = new Set();
+  let counter = 0, maxDepth = 0;
+  const walk = (id, d) => {
+    const n = nodes[id];
+    if (!id || !n || visiting.has(id)) return;
+    visiting.add(id);
+    const kids = fwd.map((f) => (n.edges || {})[f]);
+    const left = kids.slice(0, Math.ceil(kids.length / 2));
+    const right = kids.slice(Math.ceil(kids.length / 2));
+    left.forEach((c) => walk(c, d + 1));
+    pos[id] = {x: counter++, y: d};
+    maxDepth = Math.max(maxDepth, d);
+    right.forEach((c) => walk(c, d + 1));
+  };
+  walk(rootId, 0);
+  return {pos, maxDepth};
+}
+
+function dsChainLayout(nodes, rootId, field) {
+  const pos = {}, seen = new Set();
+  let id = rootId, i = 0;
+  while (id && nodes[id] && !seen.has(id)) {
+    seen.add(id);
+    pos[id] = {x: i++, y: 0};
+    id = (nodes[id].edges || {})[field];
+  }
+  return {pos, maxDepth: 0};
+}
+
+function dsSvgGraph(g, tagsById) {
+  const nodes = {};
+  (g.nodes || []).forEach((n) => { nodes[n.id] = n; });
+  const isBack = (f) => /prev|parent|back|up/i.test(f);
+  let fwd = (g.fields || []).filter((f) => !isBack(f));
+  if (!fwd.length) fwd = g.fields || [];
+  const back = (g.fields || []).filter((f) => !fwd.includes(f));
+  const tree = fwd.length >= 2;
+  const lay = tree ? dsTreeLayout(nodes, g.root, fwd) : dsChainLayout(nodes, g.root, fwd[0]);
+  (g.nodes || []).forEach((n) => { if (!lay.pos[n.id]) { lay.pos[n.id] = {x: Object.keys(lay.pos).length, y: lay.maxDepth + 1}; } });
+  const lines = {}, size = {};
+  (g.nodes || []).forEach((n) => { lines[n.id] = dsNodeLines(n); size[n.id] = dsBoxSize(lines[n.id]); });
+  const maxW = Math.max(...Object.values(size).map((s) => s.w), 48);
+  const maxH = Math.max(...Object.values(size).map((s) => s.h), 34);
+  const xs = maxW + (tree ? 14 : 40), ys = maxH + (tree ? 38 : 30);
+  const padX = 20, padY = 34;
+  const P = {};
+  Object.entries(lay.pos).forEach(([id, p]) => { P[id] = {cx: padX + maxW / 2 + p.x * xs, cy: padY + maxH / 2 + p.y * ys}; });
+  const maxX = Math.max(...Object.values(P).map((q) => q.cx), 0) + maxW / 2 + padX + (tree ? 0 : 34);
+  const maxY = Math.max(...Object.values(P).map((q) => q.cy), 0) + maxH / 2 + 30;
+  let svg = `<svg xmlns="${DS_NS}" class="ds-svg" width="${maxX}" height="${maxY}" viewBox="0 0 ${maxX} ${maxY}" role="img"><defs><marker id="ds-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ds-arrow-head"/></marker></defs>`;
+  const edgeSvg = (a, b, cls) => {
+    const A = P[a], B = P[b];
+    if (!A || !B) return "";
+    if (tree) {
+      const y1 = A.cy + size[a].h / 2, y2 = B.cy - size[b].h / 2;
+      return `<path d="M${A.cx} ${y1} L${B.cx} ${y2}" class="${cls}" marker-end="url(#ds-arr)"/>`;
+    }
+    if (B.cx > A.cx && Math.abs(B.cx - A.cx - xs) < 1) {
+      return `<path d="M${A.cx + size[a].w / 2} ${A.cy} L${B.cx - size[b].w / 2} ${B.cy}" class="${cls}" marker-end="url(#ds-arr)"/>`;
+    }
+    const y = Math.max(A.cy, B.cy) + maxH / 2 + 14;
+    return `<path d="M${A.cx} ${A.cy + size[a].h / 2} C${A.cx} ${y + 12} ${B.cx} ${y + 12} ${B.cx} ${B.cy + size[b].h / 2}" class="${cls}" marker-end="url(#ds-arr)"/>`;
+  };
+  (g.nodes || []).forEach((n) => {
+    fwd.forEach((f) => { const t = (n.edges || {})[f]; if (t && nodes[t]) svg += edgeSvg(n.id, t, "ds-edge"); });
+    back.forEach((f) => { const t = (n.edges || {})[f]; if (t && nodes[t] && t !== n.id) svg += edgeSvg(n.id, t, "ds-edge ds-back"); });
+    if (!tree && fwd[0] && (n.edges || {})[fwd[0]] === null && P[n.id]) {
+      const A = P[n.id];
+      svg += `<path d="M${A.cx + size[n.id].w / 2} ${A.cy} L${A.cx + size[n.id].w / 2 + 22} ${A.cy}" class="ds-edge" marker-end="url(#ds-arr)"/><text x="${A.cx + size[n.id].w / 2 + 26}" y="${A.cy + 4}" class="ds-null">∅</text>`;
+    }
+  });
+  (g.nodes || []).forEach((n) => {
+    const A = P[n.id], S = size[n.id];
+    svg += `<rect x="${A.cx - S.w / 2}" y="${A.cy - S.h / 2}" width="${S.w}" height="${S.h}" rx="3" class="ds-node${n.bad ? " ds-bad" : ""}"/>`;
+    lines[n.id].forEach((ln, i) => {
+      svg += `<text x="${A.cx}" y="${A.cy - ((lines[n.id].length - 1) * 7) + i * 14 + 4}" text-anchor="middle" class="ds-text">${esc(ln)}</text>`;
+    });
+    const tg = tagsById[n.id];
+    if (tg && tg.length) svg += `<text x="${A.cx}" y="${A.cy - S.h / 2 - 8}" text-anchor="middle" class="ds-tag">${esc(tg.join(", "))} ▼</text>`;
+  });
+  return svg + "</svg>";
+}
+
+function dsHeapSvg(items) {
+  const nodes = {};
+  items.forEach((v, i) => {
+    const l = 2 * i + 1, r = 2 * i + 2;
+    nodes["h" + i] = {id: "h" + i, label: [["v", v]], edges: {l: l < items.length ? "h" + l : null, r: r < items.length ? "h" + r : null}};
+  });
+  return dsSvgGraph({root: "h0", fields: ["l", "r"], nodes: Object.values(nodes)}, {h0: ["đỉnh"]});
+}
+
+function dsContainerHtml(c) {
+  const items = c.items || [];
+  const box = (t, extra = "") => `<span class="ds-cell${extra}">${esc(t)}</span>`;
+  const more = c.truncated ? '<span class="ds-more">…</span>' : "";
+  if (!items.length) return '<div class="ds-empty">(rỗng)</div>';
+  switch (c.container) {
+    case "stack":
+      return `<div class="ds-stack"><div class="ds-cap">đỉnh ▾ (lấy ra trước)</div>${items.slice().reverse().map((t, i) => box(t, i === 0 ? " ds-hot" : "")).join("")}${more}<div class="ds-cap">đáy</div></div>`;
+    case "queue":
+      return `<div class="ds-row"><span class="ds-cap">đầu ▸</span>${items.map((t, i) => box(t, i === 0 ? " ds-hot" : "")).join("")}${more}<span class="ds-cap">◂ cuối</span></div>`;
+    case "priority_queue":
+      return `<div class="ds-cap">Hàng đợi ưu tiên (heap): đỉnh là phần tử được lấy ra trước</div><div class="ds-svg-wrap">${dsHeapSvg(items.slice(0, 15))}</div>${items.length > 15 ? '<div class="ds-more">… chỉ vẽ 15 phần tử đầu của heap</div>' : ""}`;
+    case "map": case "multimap": case "unordered_map": case "unordered_multimap":
+      return `<table class="debug-table ds-map"><thead><tr><th>Khóa</th><th>Giá trị</th></tr></thead><tbody>${items.map((kv) => `<tr><td>${esc(kv[0])}</td><td>${esc(kv[1])}</td></tr>`).join("")}</tbody></table>${more}`;
+    default:
+      return `<div class="ds-row">${items.map((t, i) => box(t) ).join("")}${more}</div>`;
+  }
+}
+
+function renderDebugStructs(rows) {
+  const panel = $("debug-ds-panel");
+  const box = $("debug-ds");
+  const withDs = (rows || []).filter((v) => v.ds && !v.uninitialized);
+  // Bỏ các con trỏ chỉ là "mảnh cắt" của một cấu trúc lớn hơn (cur, prev... trỏ vào giữa danh sách).
+  const graphs = withDs.filter((v) => v.ds.kind === "graph");
+  const keep = new Set();
+  const idsOf = (v) => new Set((v.ds.nodes || []).map((n) => n.id));
+  const rank = (v) => [(v.ds.owner ? 1 : 0), graphs.indexOf(v)];
+  const before = (o, v) => { const a = rank(o), b = rank(v); return a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]); };
+  graphs.forEach((v) => {
+    const mine = idsOf(v);
+    const inside = mine.size > 0 && graphs.some((o) => {
+      if (o === v) return false;
+      const theirs = idsOf(o);
+      if (![...mine].every((id) => theirs.has(id))) return false;
+      return theirs.size > mine.size || before(o, v);
+    });
+    if (!inside) keep.add(v);
+  });
+  const shown = withDs.filter((v) => v.ds.kind !== "graph" || keep.has(v));
+  // Biến bị gộp (vd p trỏ vào danh sách của a) vẫn được đánh dấu bằng nhãn trên nút tương ứng.
+  const extraTags = new Map();
+  graphs.filter((v) => !keep.has(v) && v.ds.root).forEach((v) => {
+    const host = graphs.find((o) => keep.has(o) && (o.ds.nodes || []).some((n) => n.id === v.ds.root));
+    if (!host) return;
+    if (!extraTags.has(host)) extraTags.set(host, {});
+    const m = extraTags.get(host);
+    (m[v.ds.root] = m[v.ds.root] || []).push(v.name);
+  });
+  panel.hidden = shown.length === 0;
+  if (!shown.length) { box.textContent = ""; return; }
+  const frag = document.createDocumentFragment();
+  shown.forEach((v) => {
+    const card = document.createElement("div");
+    card.className = "ds-card";
+    const d = v.ds;
+    let body = "", meta = "";
+    if (d.kind === "graph") {
+      const tags = {};
+      Object.entries(d.tags || {}).forEach(([id, names]) => { tags[id] = names.slice(); });
+      Object.entries(extraTags.get(v) || {}).forEach(([id, names]) => {
+        tags[id] = tags[id] || [];
+        names.forEach((nm) => { if (!tags[id].includes(nm)) tags[id].push(nm); });
+      });
+      const kind = (d.fields || []).filter((f) => !/prev|parent|back|up/i.test(f)).length >= 2 ? "cây" : ((d.fields || []).some((f) => /prev/i.test(f)) ? "danh sách liên kết đôi" : "danh sách liên kết");
+      meta = `${kind} · ${(d.nodes || []).length} nút${d.truncated ? "+ (chỉ vẽ phần đầu)" : ""}`;
+      body = d.root ? `<div class="ds-svg-wrap">${dsSvgGraph(d, tags)}</div>` : '<div class="ds-empty">nullptr (chưa có nút nào)</div>';
+    } else {
+      meta = `${d.container}<${(d.items || []).length}${d.truncated ? "+" : ""}>`;
+      body = dsContainerHtml(d);
+    }
+    card.innerHTML = `<div class="ds-title"><b>${esc(v.name)}${d.owner ? "." + esc(d.owner) : ""}</b> <span>${esc(meta)}</span></div>${body}`;
+    frag.appendChild(card);
+  });
+  box.replaceChildren(frag);
+}
+
 function drawFrame(data) {
   setDebugLive(true);
   renderDebugSource(data.line);
   $("debug-line-label").textContent = data.line ? `Dòng: ${data.line}` : "Dòng: —";
   renderDebugVariables(data.variables);
   renderDebugArrays(data.variables);
+  renderDebugStructs(data.variables);
   renderDebugTable(
     "debug-stack",
     data.stack,
@@ -2460,4 +2676,21 @@ async function forumSendComment(postId, nameInput, textInput, line, button) {
   if (!match) return;
   setView("forum");
   forumOpenPost(Number(match[1]));
+})();
+
+
+// Đếm lượt xem (ẩn danh): tính 1 lần cho mỗi lần mở web trong một tab.
+(async function trackView() {
+  try {
+    let counted = false;
+    try { counted = sessionStorage.getItem("cf-hit") === "1"; sessionStorage.setItem("cf-hit", "1"); } catch { counted = false; }
+    const res = await fetch(counted ? "/api/hit?peek=1" : "/api/hit", {method: "POST"});
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Number.isFinite(data.views) && data.views > 0) {
+      const el = $("view-count");
+      el.textContent = `${data.views.toLocaleString("vi-VN")} lượt xem`;
+      el.hidden = false;
+    }
+  } catch { /* không có thống kê cũng không sao */ }
 })();

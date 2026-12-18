@@ -505,3 +505,29 @@ body.replay-view .main-col { grid-column: 1; }
   .code-editor, .debug-source-wrap { min-height: 320px; }
   .forum { padding: 14px 12px 30px; }
 }
+
+/* v30: khung giải thích lỗi biên dịch */
+.compile-box { border-color: #3a4a6b; background: #1f2530; }
+.compile-box h3 { color: #4fc1ff; }
+
+/* v31: vẽ cấu trúc dữ liệu */
+.ds-wrap { display: flex; flex-direction: column; gap: 12px; }
+.ds-card { border: 1px solid var(--line); border-radius: 3px; padding: 8px 10px; min-width: 0; }
+.ds-title { font-size: 12.5px; margin-bottom: 6px; color: var(--text-1, #ddd); }
+.ds-title span { opacity: .65; margin-left: 6px; }
+.ds-svg-wrap { overflow-x: auto; padding-bottom: 4px; }
+.ds-svg { display: block; max-width: none; }
+.ds-node { fill: var(--panel-deep); stroke: var(--accent-soft); stroke-width: 1.4; }
+.ds-node.ds-bad { stroke: var(--red); stroke-dasharray: 4 3; }
+.ds-text { fill: #d4d4d4; font: 12.5px var(--mono); }
+.ds-tag { fill: #dcdcaa; font: 600 11.5px var(--mono); }
+.ds-null { fill: #858585; font: 13px var(--mono); }
+.ds-edge { fill: none; stroke: var(--accent-soft); stroke-width: 1.4; }
+.ds-edge.ds-back { stroke: #858585; stroke-dasharray: 4 3; }
+.ds-arrow-head { fill: var(--accent-soft); }
+.ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ds-stack { display: flex; flex-direction: column; align-items: stretch; gap: 3px; width: max-content; min-width: 90px; }
+.ds-cell { display: inline-block; min-width: 38px; padding: 5px 10px; text-align: center; font: 12.5px var(--mono); background: var(--panel-deep); border: 1px solid var(--line); border-radius: 2px; color: #d4d4d4; }
+.ds-cell.ds-hot { border-color: #dcdcaa; color: #fff; }
+.ds-cap, .ds-more, .ds-empty { font-size: 12px; opacity: .7; }
+.ds-map td, .ds-map th { white-space: nowrap; }

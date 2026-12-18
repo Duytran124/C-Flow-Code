@@ -184,6 +184,7 @@
                 <button type="button" id="clear-output" class="text-button">Xóa kết quả</button>
               </span>
             </div>
+            <div id="compile-box" class="crash-box compile-box" hidden></div>
             <div id="crash-box" class="crash-box" hidden></div>
             <div class="result-body">
               <div class="output-section"><div class="output-label"><span class="output-mark success-mark"></span> STDOUT</div><pre id="stdout" class="output-content">Kết quả chương trình sẽ xuất hiện ở đây.</pre></div>
@@ -254,6 +255,10 @@
           <section class="panel" id="debug-arrays-panel" aria-label="Mảng và vector" hidden>
             <div class="panel-heading"><div class="panel-title"><strong>Mảng &amp; vector</strong></div></div>
             <div class="scroll-box tall"><div id="debug-arrays" class="debug-table-empty">Chưa tìm thấy mảng hoặc vector.</div></div>
+          </section>
+          <section class="panel" id="debug-ds-panel" aria-label="Cấu trúc dữ liệu" hidden>
+            <div class="panel-heading"><div class="panel-title"><strong>Cấu trúc dữ liệu</strong></div></div>
+            <div class="scroll-box tall"><div id="debug-ds" class="ds-wrap"></div></div>
           </section>
           <section class="panel" aria-label="Call stack">
             <div class="panel-heading"><div class="panel-title"><strong>Call stack</strong></div></div>
@@ -331,10 +336,12 @@
       <span class="sb-spacer"></span>
       <span class="sb-item">C++20</span>
       <span class="sb-item">UTF-8</span>
+      <span class="sb-item" id="view-count" hidden title="Tổng lượt xem web"></span>
       <span class="sb-item sb-note">Code được gửi tới máy chủ để chạy. Đừng nhập thông tin nhạy cảm.</span>
     </footer>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/static/compile-vi.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
