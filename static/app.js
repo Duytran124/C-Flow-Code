@@ -523,6 +523,9 @@ async function endDebugSession(message = "Đã dừng phiên debug.") {
   $("debug-into").disabled = true;
   $("debug-stop").disabled = true;
   $("debug-speed").disabled = true;
+  $("debug-back").disabled = true;
+  if (window.cppflowAnim) window.cppflowAnim.reset();
+  dsPrevSizes.clear();
   if (typeof replayRefresh === "function") replayRefresh();
 }
 
@@ -767,7 +770,7 @@ function dsChainLayout(nodes, rootId, field) {
   return {pos, maxDepth: 0};
 }
 
-function dsSvgGraph(g, tagsById) {
+function dsSvgGraph(g, tagsById, newIds) {
   const nodes = {};
   (g.nodes || []).forEach((n) => { nodes[n.id] = n; });
   const isBack = (f) => /prev|parent|back|up/i.test(f);
@@ -811,12 +814,14 @@ function dsSvgGraph(g, tagsById) {
   });
   (g.nodes || []).forEach((n) => {
     const A = P[n.id], S = size[n.id];
+    svg += `<g class="ds-ng${newIds && newIds.has(n.id) ? " ds-new" : ""}">`;
     svg += `<rect x="${A.cx - S.w / 2}" y="${A.cy - S.h / 2}" width="${S.w}" height="${S.h}" rx="3" class="ds-node${n.bad ? " ds-bad" : ""}"/>`;
     lines[n.id].forEach((ln, i) => {
       svg += `<text x="${A.cx}" y="${A.cy - ((lines[n.id].length - 1) * 7) + i * 14 + 4}" text-anchor="middle" class="ds-text">${esc(ln)}</text>`;
     });
     const tg = tagsById[n.id];
     if (tg && tg.length) svg += `<text x="${A.cx}" y="${A.cy - S.h / 2 - 8}" text-anchor="middle" class="ds-tag">${esc(tg.join(", "))} ▼</text>`;
+    svg += "</g>";
   });
   return svg + "</svg>";
 }
@@ -830,22 +835,23 @@ function dsHeapSvg(items) {
   return dsSvgGraph({root: "h0", fields: ["l", "r"], nodes: Object.values(nodes)}, {h0: ["đỉnh"]});
 }
 
-function dsContainerHtml(c) {
+function dsContainerHtml(c, prevLen) {
   const items = c.items || [];
-  const box = (t, extra = "") => `<span class="ds-cell${extra}">${esc(t)}</span>`;
+  const fresh = (i) => (dsAnimateNew && prevLen !== undefined && i >= prevLen ? " ds-new" : "");
+  const box = (t, extra = "", i = -1) => `<span class="ds-cell${extra}${i >= 0 ? fresh(i) : ""}">${esc(t)}</span>`;
   const more = c.truncated ? '<span class="ds-more">…</span>' : "";
   if (!items.length) return '<div class="ds-empty">(rỗng)</div>';
   switch (c.container) {
     case "stack":
-      return `<div class="ds-stack"><div class="ds-cap">đỉnh ▾ (lấy ra trước)</div>${items.slice().reverse().map((t, i) => box(t, i === 0 ? " ds-hot" : "")).join("")}${more}<div class="ds-cap">đáy</div></div>`;
+      return `<div class="ds-stack"><div class="ds-cap">đỉnh ▾ (lấy ra trước)</div>${items.slice().reverse().map((t, i) => box(t, i === 0 ? " ds-hot" : "", items.length - 1 - i)).join("")}${more}<div class="ds-cap">đáy</div></div>`;
     case "queue":
-      return `<div class="ds-row"><span class="ds-cap">đầu ▸</span>${items.map((t, i) => box(t, i === 0 ? " ds-hot" : "")).join("")}${more}<span class="ds-cap">◂ cuối</span></div>`;
+      return `<div class="ds-row"><span class="ds-cap">đầu ▸</span>${items.map((t, i) => box(t, i === 0 ? " ds-hot" : "", i)).join("")}${more}<span class="ds-cap">◂ cuối</span></div>`;
     case "priority_queue":
       return `<div class="ds-cap">Hàng đợi ưu tiên (heap): đỉnh là phần tử được lấy ra trước</div><div class="ds-svg-wrap">${dsHeapSvg(items.slice(0, 15))}</div>${items.length > 15 ? '<div class="ds-more">… chỉ vẽ 15 phần tử đầu của heap</div>' : ""}`;
     case "map": case "multimap": case "unordered_map": case "unordered_multimap":
       return `<table class="debug-table ds-map"><thead><tr><th>Khóa</th><th>Giá trị</th></tr></thead><tbody>${items.map((kv) => `<tr><td>${esc(kv[0])}</td><td>${esc(kv[1])}</td></tr>`).join("")}</tbody></table>${more}`;
     default:
-      return `<div class="ds-row">${items.map((t, i) => box(t) ).join("")}${more}</div>`;
+      return `<div class="ds-row">${items.map((t, i) => box(t, "", i)).join("")}${more}</div>`;
   }
 }
 
@@ -895,7 +901,7 @@ function dsNetLayout(vs, edges) {
   return {pos, w: side, h: side};
 }
 
-function dsSvgNet(d, rows) {
+function dsSvgNet(d, rows, newIds) {
   const vs = d.vertices || [], R = 17;
   const L = dsNetLayout(vs, d.edges || []);
   const pos = L.pos;
@@ -931,10 +937,12 @@ function dsSvgNet(d, rows) {
   vs.forEach((v) => {
     const P = pos[v];
     const visited = visNames.some((k) => ann[k] && ann[k][String(v)]);
+    svg += `<g class="ds-ng${newIds && newIds.has(String(v)) ? " ds-new" : ""}">`;
     svg += `<circle cx="${P.x}" cy="${P.y}" r="${R}" class="ds-vertex${visited ? " ds-vis" : ""}"/><text x="${P.x}" y="${P.y + 4.5}" text-anchor="middle" class="ds-text">${v}</text>`;
     const extra = Object.keys(ann).filter((k) => !visNames.includes(k) && ann[k][String(v)]).slice(0, 3).map((k) => `${k}=${ann[k][String(v)]}`);
     extra.forEach((t, i) => { svg += `<text x="${P.x}" y="${P.y + R + 13 + i * 12}" text-anchor="middle" class="ds-ann">${esc(t)}</text>`; });
     if (tags[v]) svg += `<text x="${P.x}" y="${P.y - R - 6}" text-anchor="middle" class="ds-tag">${esc(tags[v].join(","))} ▼</text>`;
+    svg += "</g>";
   });
   return svg + "</svg>";
 }
@@ -977,6 +985,8 @@ function renderDebugStructs(rows) {
     card.className = "ds-card";
     const d = v.ds;
     let body = "", meta = "";
+    const sizeKey = v.name + (d.owner ? "." + d.owner : "");
+    const prevSet = dsPrevSizes.get(sizeKey);
     if (d.kind === "graph") {
       const tags = {};
       Object.entries(d.tags || {}).forEach(([id, names]) => { tags[id] = names.slice(); });
@@ -986,14 +996,21 @@ function renderDebugStructs(rows) {
       });
       const kind = (d.fields || []).filter((f) => !/prev|parent|back|up/i.test(f)).length >= 2 ? "cây" : ((d.fields || []).some((f) => /prev/i.test(f)) ? "danh sách liên kết đôi" : "danh sách liên kết");
       meta = `${kind} · ${(d.nodes || []).length} nút${d.truncated ? "+ (chỉ vẽ phần đầu)" : ""}`;
-      body = d.root ? `<div class="ds-svg-wrap">${dsSvgGraph(d, tags)}</div>` : '<div class="ds-empty">nullptr (chưa có nút nào)</div>';
+      const ids = new Set((d.nodes || []).map((n) => n.id));
+      const fresh = dsAnimateNew && prevSet instanceof Set ? new Set([...ids].filter((id) => !prevSet.has(id))) : null;
+      dsPrevSizes.set(sizeKey, ids);
+      body = d.root ? `<div class="ds-svg-wrap">${dsSvgGraph(d, tags, fresh)}</div>` : '<div class="ds-empty">nullptr (chưa có nút nào)</div>';
     } else if (d.kind === "net") {
       meta = `đồ thị · ${(d.vertices || []).length} đỉnh · ${(d.edges || []).length} cạnh · ${d.directed ? "có hướng" : "vô hướng"}${d.truncated ? " (chỉ vẽ phần đầu)" : ""}`;
       const visHint = Object.keys(d.ann || {}).length ? `<div class="ds-cap">Đỉnh tô màu = đã thăm (vis/used...). Chữ dưới đỉnh: giá trị mảng cùng kích thước (num, low, dist...).</div>` : "";
-      body = `<div class="ds-svg-wrap">${dsSvgNet(d, rows)}</div>${visHint}`;
+      const ids = new Set((d.vertices || []).map(String));
+      const fresh = dsAnimateNew && prevSet instanceof Set ? new Set([...ids].filter((id) => !prevSet.has(id))) : null;
+      dsPrevSizes.set(sizeKey, ids);
+      body = `<div class="ds-svg-wrap">${dsSvgNet(d, rows, fresh)}</div>${visHint}`;
     } else {
       meta = `${d.container}<${(d.items || []).length}${d.truncated ? "+" : ""}>`;
-      body = dsContainerHtml(d);
+      body = dsContainerHtml(d, typeof prevSet === "number" ? prevSet : undefined);
+      dsPrevSizes.set(sizeKey, (d.items || []).length);
     }
     card.innerHTML = `<div class="ds-title"><b>${esc(v.name)}${d.owner ? "." + esc(d.owner) : ""}</b> <span>${esc(meta)}</span></div>${body}`;
     frag.appendChild(card);
@@ -1001,8 +1018,32 @@ function renderDebugStructs(rows) {
   box.replaceChildren(frag);
 }
 
-function drawFrame(data) {
+let dsAnimateNew = false;
+const dsPrevSizes = new Map();
+
+(function setupAnim() {
+  const api = window.cppflowAnim;
+  if (!api) return;
+  api.getLine = (n) => (n ? (debugSourceCode || replay.code || "").split("\n")[n - 1] || "" : "");
+  api.getSpeed = () => (debugTimer !== null ? debugSpeed : 650);
+  let on = true;
+  try { on = localStorage.getItem("cf-anim") !== "0"; } catch { on = true; }
+  api.enabled = on;
+  document.body.classList.toggle("anim-off", !on);
+  const box = $("anim-toggle");
+  if (box) {
+    box.checked = on;
+    box.addEventListener("change", () => {
+      api.enabled = box.checked;
+      document.body.classList.toggle("anim-off", !box.checked);
+      try { localStorage.setItem("cf-anim", box.checked ? "1" : "0"); } catch { /* bỏ qua */ }
+    });
+  }
+})();
+
+function drawFrame(data, opts = {}) {
   setDebugLive(true);
+  dsAnimateNew = Boolean(opts.animate);
   renderDebugSource(data.line);
   $("debug-line-label").textContent = data.line ? `Dòng: ${data.line}` : "Dòng: —";
   renderDebugVariables(data.variables);
@@ -1015,6 +1056,7 @@ function drawFrame(data) {
     [{key: "function"}, {key: "line"}]
   );
   $("debug-output").textContent = data.stdout || "(chưa có output)";
+  if (window.cppflowAnim) window.cppflowAnim.update(data, opts);
 }
 
 function renderDebugState(data) {
@@ -1023,7 +1065,7 @@ function renderDebugState(data) {
     return;
   }
   debugFinished = Boolean(data.finished);
-  drawFrame(data);
+  drawFrame(data, {animate: true});
   recordFrame(data);
   if (data.finished) {
     stopDebugTimer();
@@ -1142,6 +1184,8 @@ $("debug-start").addEventListener("click", async () => {
   }
   debugSourceCode = code;
   replayReset(code, $("stdin").value);
+  if (window.cppflowAnim) window.cppflowAnim.reset();
+  dsPrevSizes.clear();
   $("debug-start").disabled = true;
   setDebugStatus("Đang tạo debugger và biên dịch bằng GDB…", "Đang chuẩn bị", "neutral");
   $("debug-variables").textContent = "Đang chờ dữ liệu biến…";
@@ -1167,6 +1211,12 @@ $("debug-pause").addEventListener("click", () => {
     scheduleAutoStep();
     setDebugStatus(`Đang tự chạy mỗi ${debugSpeed} ms.`, "Đang debug", "success");
   }
+});
+
+$("debug-back").addEventListener("click", () => {
+  stopDebugTimer();
+  replayStop();
+  if (replay.idx > 0) replayGo(replay.idx - 1);
 });
 
 $("debug-step").addEventListener("click", async () => {
@@ -2071,6 +2121,9 @@ function replayRefresh() {
   $("rp-prev").disabled = replay.idx <= 0;
   $("rp-first").disabled = replay.idx <= 0;
   $("rp-next").disabled = replay.idx >= n - 1;
+  const inHistory = replay.idx >= 0 && replay.idx < n - 1;
+  $("debug-back").disabled = replay.idx <= 0 || (!debugSessionId && !replay.viewOnly);
+  if (debugSessionId && inHistory) { $("debug-step").disabled = false; $("debug-into").disabled = false; }
   $("rp-play").textContent = replay.timer !== null ? "Ⅱ Dừng" : "▶ Phát";
   $("rp-share").disabled = n < 2 || replay.recording;
   $("rp-download").disabled = n < 2 || replay.recording;
@@ -2082,9 +2135,11 @@ function replayRefresh() {
 function replayGo(index) {
   const n = replay.frames.length;
   if (!n) return;
+  const before = replay.idx;
   replay.idx = Math.max(0, Math.min(n - 1, index));
   const frame = replay.frames[replay.idx];
-  drawFrame(frame);
+  const delta = replay.idx - before;
+  drawFrame(frame, {back: delta < 0, jump: Math.abs(delta) !== 1, animate: delta === 1});
   const fn = frame.function ? ` trong ${frame.function}()` : "";
   const live = debugSessionId && replay.idx === n - 1 && !replay.viewOnly;
   setDebugStatus(frame.error || `Bước ${replay.idx + 1}/${n}${fn}${frame.line ? ` · dòng ${frame.line}` : ""}${frame.finished ? " · chương trình kết thúc" : ""}`,

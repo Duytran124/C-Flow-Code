@@ -104,10 +104,12 @@
 
         <div class="debug-toolbar debug-only">
           <button type="button" id="debug-start" class="debug-button primary">▶ Bắt đầu debug</button>
+          <button type="button" id="debug-back" class="debug-button" disabled title="Quay lại bước trước (xem lại, không chạy lại code)">← Lùi bước</button>
           <button type="button" id="debug-step" class="debug-button" disabled>→ Tiến bước</button>
           <button type="button" id="debug-into" class="debug-button" disabled>↳ Vào hàm</button>
           <button type="button" id="debug-pause" class="debug-button" disabled>Ⅱ Tạm dừng</button>
           <button type="button" id="debug-stop" class="debug-button danger" disabled>■ Dừng</button>
+          <label class="select-label speed-label" title="Bật/tắt hiệu ứng chuyển động"><input type="checkbox" id="anim-toggle" checked /> Animation</label>
           <label class="select-label speed-label">Tốc độ
             <select id="debug-speed" class="small-select" disabled>
               <option value="50">50 ms</option>
@@ -254,6 +256,10 @@
         </div>
 
         <div class="side-stack debug-only">
+          <section class="panel" id="anim-stage-panel" aria-label="Sân khấu animation" hidden>
+            <div class="panel-heading"><div class="panel-title"><strong>Sân khấu</strong><span class="stg-sub">giá trị di chuyển khi dòng code chạy</span></div></div>
+            <div id="anim-stage" class="anim-stage"></div>
+          </section>
           <section class="panel" aria-label="Biến hiện tại">
             <div class="panel-heading"><div class="panel-title"><strong>Biến hiện tại</strong></div></div>
             <div class="scroll-box"><div id="debug-variables" class="debug-table-empty">Chưa có dữ liệu biến.</div></div>
@@ -358,6 +364,7 @@
     </div>
   </div>
   <script src="/static/compile-vi.js"></script>
+  <script src="/static/anim.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
