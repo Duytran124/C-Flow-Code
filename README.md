@@ -253,3 +253,9 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 
 - Mảng gồm nhiều vector (`vector<int> adj[N]`, `vector<vector<int>>`) không còn liệt kê từng phần tử ở khung "Mảng & vector" (mỗi bước mất ~1 giây). Hình đồ thị ở khung "Cấu trúc dữ liệu" thay thế.
 - Đo trên code tìm khớp/cầu với `edge[100005]`: 1,24 giây -> 0,09 giây mỗi bước.
+
+## v35 – Cài web thành ứng dụng (PWA)
+
+- `static/manifest.webmanifest` + biểu tượng trong `static/icons/` + service worker `static/sw.js` (phục vụ ở `/sw.js`, tự đổi phiên bản mỗi lần deploy).
+- Nút "⬇ Cài ứng dụng" trên thanh trên cùng (Chrome/Edge trên máy tính và Android); iPhone/iPad hiện hướng dẫn "Thêm vào Màn hình chính".
+- Mở lại khi mất mạng thì hiện giao diện đã lưu; chạy/debug code vẫn cần internet.
