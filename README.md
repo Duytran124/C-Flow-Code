@@ -259,3 +259,9 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 - `static/manifest.webmanifest` + biểu tượng trong `static/icons/` + service worker `static/sw.js` (phục vụ ở `/sw.js`, tự đổi phiên bản mỗi lần deploy).
 - Nút "⬇ Cài ứng dụng" trên thanh trên cùng (Chrome/Edge trên máy tính và Android); iPhone/iPad hiện hướng dẫn "Thêm vào Màn hình chính".
 - Mở lại khi mất mạng thì hiện giao diện đã lưu; chạy/debug code vẫn cần internet.
+
+## v36 – Người đang online + thống kê trong khung Quản trị
+
+- Mỗi tab gửi `POST /api/ping` mỗi 30 giây; quá 75 giây không thấy thì coi là đã thoát. Thanh dưới cùng hiện "● N online".
+- Diễn đàn → Quản trị → tab "Thống kê & đang online": số người online (mã, IP che bớt, thiết bị, đang ở chế độ nào, đã ở bao lâu), lượt xem hôm nay/7 ngày/30 ngày/tổng, biểu đồ 14 ngày, số lệnh đang chạy và trạng thái máy phụ. Tự làm mới 10 giây.
+- Danh sách online nằm trong RAM nên reset khi web khởi động lại.
