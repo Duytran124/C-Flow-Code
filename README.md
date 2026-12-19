@@ -265,3 +265,10 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 - Mỗi tab gửi `POST /api/ping` mỗi 30 giây; quá 75 giây không thấy thì coi là đã thoát. Thanh dưới cùng hiện "● N online".
 - Diễn đàn → Quản trị → tab "Thống kê & đang online": số người online (mã, IP che bớt, thiết bị, đang ở chế độ nào, đã ở bao lâu), lượt xem hôm nay/7 ngày/30 ngày/tổng, biểu đồ 14 ngày, số lệnh đang chạy và trạng thái máy phụ. Tự làm mới 10 giây.
 - Danh sách online nằm trong RAM nên reset khi web khởi động lại.
+
+## v37 — Nút Lùi bước + Animation cho Debug
+- Nút **← Lùi bước** (quay lại trạng thái bước trước, dùng lịch sử đã ghi).
+- Khung **Sân khấu**: biến là các ô vuông, mảng là hàng ô; giá trị "bay" giữa các ô khi dòng code chạy
+  (gán, swap, push_back, +1/-1...). Node mới của list/tree/stack/queue có hiệu ứng nảy ra.
+- Checkbox **Animation** để bật/tắt; tự tắt chip bay khi auto-play rất nhanh hoặc khi máy bật "giảm chuyển động".
+- File mới: static/anim.js. Sửa: app/main.py, static/index.html, static/app.js, static/app.css.
