@@ -2210,6 +2210,7 @@ function slimVars(vars) {
     if (v.expandable) o.e = 1;
     if (v.numChildren) o.k = v.numChildren;
     if (v.children && v.children.length) o.c = v.children;
+    if (v.ds) o.d = v.ds;
     return o;
   });
 }
@@ -2217,7 +2218,7 @@ function slimVars(vars) {
 function fatVars(vars) {
   return vars.map((o) => ({
     name: o.n, value: o.v, type: o.t, uninitialized: Boolean(o.u), arrayLike: Boolean(o.a),
-    expandable: Boolean(o.e), numChildren: o.k || 0, children: o.c || [],
+    expandable: Boolean(o.e), numChildren: o.k || 0, children: o.c || [], ds: o.d || undefined,
   }));
 }
 
@@ -2273,16 +2274,18 @@ $("rp-share").addEventListener("click", async () => {
 });
 
 async function buildReplayHtml() {
-  const [html, css, js] = await Promise.all(["./", "./static/app.css", "./static/app.js"].map(async (u) => {
+  const [html, css, js, animJs] = await Promise.all(["./", "./static/app.css", "./static/app.js", "./static/anim.js"].map(async (u) => {
     const response = await fetch(u);
     if (!response.ok) throw new Error(u);
     return response.text();
   }));
   const data = JSON.stringify(replayPayload()).replace(/</g, "\\u003c");
-  const script = `<script>window.__REPLAY__=${data};<\/script>\n<script>${js.replace(/<\/script/gi, "<\\/script")}<\/script>`;
+  const safe = (t) => t.replace(/<\/script/gi, "<\\/script");
+  const script = `<script>${safe(animJs)}<\/script>\n<script>window.__REPLAY__=${data};<\/script>\n<script>${safe(js)}<\/script>`;
   return html
-    .replace(/<link rel="stylesheet" href="\/static\/app\.css"\s*\/?>/, () => `<style>${css}</style>`)
-    .replace(/<script src="\/static\/app\.js"><\/script>/, () => script)
+    .replace(/<link rel="stylesheet" href="\/static\/app\.css[^"]*"\s*\/?>/, () => `<style>${css}</style>`)
+    .replace(/<script src="\/static\/anim\.js[^"]*"><\/script>/, () => "")
+    .replace(/<script src="\/static\/app\.js[^"]*"><\/script>/, () => script)
     .replace(/<title>[^<]*<\/title>/, "<title>C++ Flow – Phát lại</title>");
 }
 
@@ -2951,4 +2954,16 @@ async function forumSendComment(postId, nameInput, textInput, line, button) {
   beat();
   setInterval(beat, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) beat(); });
+})();
+
+// Ô Input trong chế độ Debug dùng chung dữ liệu với ô Input của chế độ Chạy.
+(function syncDebugStdin() {
+  const a = $("stdin"), b = $("debug-stdin");
+  if (!a || !b) return;
+  b.value = a.value;
+  a.addEventListener("input", () => { b.value = a.value; });
+  b.addEventListener("input", () => { a.value = b.value; });
+  const fix = () => { if (b.value !== a.value) b.value = a.value; };
+  new MutationObserver(fix).observe(document.body, {attributes: true, attributeFilter: ["class", "data-view"]});
+  setInterval(fix, 1500);
 })();
