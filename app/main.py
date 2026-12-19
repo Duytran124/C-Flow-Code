@@ -444,12 +444,23 @@ def stats_hit(request: Request, peek: int = 0):
     return {"views": stats.total_views()}
 
 
+@app.post("/api/ping")
+def stats_ping(request: Request, payload: dict | None = None):
+    payload = payload or {}
+    n = stats.ping(str(payload.get("tab", "")), _client_key(request), request.headers.get("user-agent", ""),
+                   str(payload.get("view", "run")))
+    return {"online": n}
+
+
 @app.get("/api/stats")
 def stats_report(request: Request, days: int = 30):
     if not forum.is_admin(request.headers.get("x-admin-token", "")):
         return JSONResponse({"status": "error", "message": "Cần mã quản trị."}, status_code=403)
     try:
-        return stats.report(max(1, min(days, 90)))
+        data = stats.report(max(1, min(days, 90)))
+        data["load"] = {"heavy": _HEAVY["inflight"], "cap": HEAVY_CAP + remote.extra_capacity(),
+                        "rejected": _HEAVY.get("rejected", 0), "runners": remote.status()}
+        return data
     except Exception as exc:
         print(f"[stats] lỗi báo cáo: {type(exc).__name__}: {exc}", flush=True)
         return JSONResponse({"status": "error", "message": "Không đọc được thống kê."}, status_code=503)
