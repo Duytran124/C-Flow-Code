@@ -195,6 +195,231 @@ def _graph(ptr_val, label):
         out["nodes"].append({"id": "0x%x" % a, "label": lab, "edges": edges})
     return out
 
+# ---------------- Đồ thị: danh sách kề / ma trận kề / danh sách cạnh ----------------
+import struct as _struct
+
+NET_MAX_V = 30
+NET_MAX_E = 90
+_INT_FMT = {1: "b", 2: "h", 4: "i", 8: "q"}
+
+
+def _is_intlike(t):
+    t = t.strip_typedefs()
+    return t.code in (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_BOOL, gdb.TYPE_CODE_ENUM) and t.sizeof in _INT_FMT
+
+
+def _mem(addr, size):
+    return bytes(gdb.selected_inferior().read_memory(addr, size))
+
+
+def _vec_kind(t):
+    """Nhận dạng std::vector<int-like> hoặc std::vector<pair<int,int>>: trả về (loại, kích thước phần tử, fmt)."""
+    t = t.strip_typedefs()
+    name = str(t)
+    if not name.startswith("std::vector<") or t.sizeof != 24:
+        return None
+    try:
+        et = t.template_argument(0).strip_typedefs()
+    except Exception:
+        return None
+    if _is_intlike(et) and et.code != gdb.TYPE_CODE_BOOL:
+        return ("int", et.sizeof, _INT_FMT[et.sizeof])
+    en = str(et)
+    if en.startswith("std::pair<") and et.sizeof == 8:
+        try:
+            a, b = et.template_argument(0).strip_typedefs(), et.template_argument(1).strip_typedefs()
+            if _is_intlike(a) and _is_intlike(b) and a.sizeof == 4 and b.sizeof == 4:
+                return ("pair", 8, "ii")
+        except Exception:
+            pass
+    return None
+
+
+def _read_vec(raw, kind, limit=400):
+    """raw = 24 byte (start, finish, cap). Trả về list phần tử (số hoặc (to,w)) hoặc None nếu bộ nhớ rác."""
+    start, finish, cap = _struct.unpack("<QQQ", raw)
+    if start == 0 and finish == 0:
+        return []
+    esize = kind[1]
+    if start == 0 or finish < start or (finish - start) % esize or (finish - start) // esize > limit or cap < finish:
+        return None
+    if finish == start:
+        return []
+    data = _mem(start, finish - start)
+    n = (finish - start) // esize
+    if kind[0] == "pair":
+        return [_struct.unpack_from("<ii", data, i * 8) for i in range(n)]
+    return list(_struct.unpack("<" + kind[2] * n, data))
+
+
+def _net_from_adj(rows, size, name, directed_hint=None):
+    """rows: {đỉnh: [đích hoặc (đích,trọng số)]}"""
+    edges, weighted = [], False
+    for u, lst in rows.items():
+        for e in lst:
+            if isinstance(e, tuple):
+                v, w = e
+                weighted = True
+            else:
+                v, w = e, None
+            if 0 <= v < size:
+                edges.append((u, v, w))
+    if not edges:
+        return {"kind": "net", "name": name, "vertices": [], "edges": [], "n": size, "directed": False, "weighted": False, "truncated": False}
+    return _finish_net(edges, size, name, weighted)
+
+
+def _finish_net(edges, size, name, weighted):
+    have = {}
+    for u, v, w in edges:
+        have.setdefault((u, v), []).append(w)
+    directed = any(u != v and (v, u) not in have for (u, v) in have)
+    out, seen = [], set()
+    for u, v, w in edges:
+        key = (u, v) if directed else (min(u, v), max(u, v))
+        if key in seen and not weighted:
+            continue
+        seen.add(key)
+        out.append((key[0], key[1], w))
+    verts = sorted({x for e in out for x in e[:2]})
+    truncated = False
+    if len(verts) > NET_MAX_V:
+        verts, truncated = verts[:NET_MAX_V], True
+        vs = set(verts)
+        out = [e for e in out if e[0] in vs and e[1] in vs]
+    if len(out) > NET_MAX_E:
+        out, truncated = out[:NET_MAX_E], True
+    return {"kind": "net", "name": name, "vertices": verts, "edges": [list(e) for e in out], "n": size,
+            "directed": directed, "weighted": weighted, "truncated": truncated}
+
+
+def _array_ints(val, t):
+    """Mảng/vector số nguyên 1 chiều -> list (tối đa 200000 phần tử)."""
+    t = t.strip_typedefs()
+    if t.code == gdb.TYPE_CODE_ARRAY:
+        et = t.target().strip_typedefs()
+        lo, hi = t.range()
+        n = hi - lo + 1
+        if _is_intlike(et) and 0 < n <= 200000:
+            data = _mem(int(val.address), n * et.sizeof)
+            return list(_struct.unpack("<" + str(n) + _INT_FMT[et.sizeof], data)) if et.code != gdb.TYPE_CODE_BOOL else [int(b != 0) for b in data[:n]]
+    return None
+
+
+def _net_candidate(name, val, t, nm_hint=None):
+    t = t.strip_typedefs()
+    # int g[N][N] (ma trận kề)
+    if t.code == gdb.TYPE_CODE_ARRAY and t.target().strip_typedefs().code == gdb.TYPE_CODE_ARRAY:
+        inner = t.target().strip_typedefs()
+        et = inner.target().strip_typedefs()
+        lo, hi = t.range()
+        ilo, ihi = inner.range()
+        r, c = hi - lo + 1, ihi - ilo + 1
+        if r == c and 2 <= r <= 60 and _is_intlike(et) and re.search(r"adj|mat|graph|^g|^a$|edge|canh|^ke|cost|dist|^w|^d$|road|grid", name, re.I):
+            data = _mem(int(val.address), r * c * et.sizeof)
+            vals = _struct.unpack("<" + str(r * c) + _INT_FMT[et.sizeof], data)
+            edges, weighted = [], False
+            for i in range(r):
+                for j in range(c):
+                    x = vals[i * c + j]
+                    if x != 0 and abs(x) < 10 ** 9:
+                        edges.append((i, j, None if x == 1 else x))
+                        weighted = weighted or x != 1
+            if edges and len(edges) <= 400:
+                return _finish_net(edges, r, name, weighted)
+        return None
+    # vector<int> adj[N] / vector<pair<int,int>> adj[N]
+    if t.code == gdb.TYPE_CODE_ARRAY:
+        et = t.target().strip_typedefs()
+        kind = _vec_kind(et)
+        lo, hi = t.range()
+        n = hi - lo + 1
+        if kind and 1 <= n <= 300000:
+            raw = _mem(int(val.address), n * 24)
+            rows = {}
+            for u in range(n):
+                r = raw[u * 24:(u + 1) * 24]
+                if r == b"\0" * 24:
+                    continue
+                lst = _read_vec(r, kind)
+                if lst is None:
+                    return None
+                if lst:
+                    rows[u] = lst
+                    if len(rows) > 5000:
+                        return None
+            return _net_from_adj(rows, n, name)
+        return None
+    # vector<vector<int>> adj  /  vector<pair<int,int>> edges
+    tn = str(t)
+    if tn.startswith("std::vector<"):
+        try:
+            et = t.template_argument(0).strip_typedefs()
+        except Exception:
+            return None
+        ik = _vec_kind(et)
+        if ik:
+            impl = val["_M_impl"]
+            start, finish = int(impl["_M_start"]), int(impl["_M_finish"])
+            n = (finish - start) // 24 if start else 0
+            if 0 < n <= 300000 and (finish - start) % 24 == 0:
+                raw = _mem(start, n * 24)
+                rows = {}
+                for u in range(n):
+                    r = raw[u * 24:(u + 1) * 24]
+                    if r == b"\0" * 24:
+                        continue
+                    lst = _read_vec(r, ik)
+                    if lst is None:
+                        return None
+                    if lst:
+                        rows[u] = lst
+                return _net_from_adj(rows, n, name)
+            return None
+        # danh sách cạnh: vector<pair<int,int>> tên giống edge/canh
+        pk = _vec_kind(t)
+        if pk and pk[0] == "pair" and re.search(r"edge|canh|road|link|graph|^e$|^g$", name, re.I):
+            impl = val["_M_impl"]
+            start, finish = int(impl["_M_start"]), int(impl["_M_finish"])
+            n = (finish - start) // 8 if start else 0
+            if 1 <= n <= 400:
+                data = _mem(start, n * 8)
+                pairs = [_struct.unpack_from("<ii", data, i * 8) for i in range(n)]
+                size = max(max(a, b) for a, b in pairs) + 1
+                if 0 <= min(min(a, b) for a, b in pairs) and size <= 100000:
+                    return _finish_net([(a, b, None) for a, b in pairs], size, name, False)
+    return None
+
+
+def _net_annotations(net, vals, skip):
+    """Mảng cùng kích thước với mảng kề (num, low, vis, dist...) -> nhãn gắn lên từng đỉnh."""
+    ann, n = {}, net["n"]
+    vs = net["vertices"]
+    for name, val, t in vals:
+        if name == skip or len(ann) >= 4:
+            continue
+        try:
+            t2 = t.strip_typedefs()
+            arr = None
+            if t2.code == gdb.TYPE_CODE_ARRAY:
+                lo, hi = t2.range()
+                if hi - lo + 1 == n:
+                    arr = _array_ints(val, t2)
+            elif str(t2).startswith("std::vector<") and _vec_kind(t2) and _vec_kind(t2)[0] == "int":
+                impl = val["_M_impl"]
+                start, finish = int(impl["_M_start"]), int(impl["_M_finish"])
+                es = _vec_kind(t2)[1]
+                if start and (finish - start) // es == n:
+                    arr = list(_struct.unpack("<" + str(n) + _vec_kind(t2)[2], _mem(start, n * es)))
+            if arr is None:
+                continue
+            m = {str(v): arr[v] for v in vs if v < len(arr)}
+            if any(x != 0 for x in m.values()):
+                ann[name] = m
+        except Exception:
+            continue
+    return ann
+
 
 def cppflow_structs(path):
     res = {}
@@ -234,6 +459,15 @@ def cppflow_structs(path):
             if name in res:
                 continue
             try:
+                net = _net_candidate(name, val, t)
+                if net is not None:
+                    if net["vertices"]:
+                        net["ann"] = _net_annotations(net, vals, name)
+                        res[name] = net
+                    continue
+            except Exception:
+                pass
+            try:
                 tname = str(t)
                 if _CONT.match(tname):
                     res[name] = _container(val, tname)
@@ -247,14 +481,6 @@ def cppflow_structs(path):
                                 g["tags"]["0x%x" % a].append(pn)
                         res[name] = g
                 elif t.code == gdb.TYPE_CODE_STRUCT and not t.name == "" :
-                    # chính biến này là một nút (Node a; a.next = &b;): vẽ từ địa chỉ của nó
-                    own_selfs, _plain = _self_fields(t)
-                    if own_selfs:
-                        g = _graph(val.address, name)
-                        if g:
-                            g["tags"] = {g["root"]: [name]} if g.get("root") else {}
-                            res[name] = g
-                            continue
                     # lớp bọc: có thành viên là con trỏ tới nút tự trỏ (class LinkedList { Node* head; })
                     for f in t.fields():
                         if f.is_base_class:
@@ -274,7 +500,12 @@ def cppflow_structs(path):
         handle.write(json.dumps(res))
 '''
 
-_DS_HINT = re.compile(r"\b(stack|queue|priority_queue|deque|list|forward_list|set|multiset|map|multimap|unordered_map|unordered_set|unordered_multimap|unordered_multiset)\s*<")
+_DS_HINT = re.compile(
+    r"\b(stack|queue|priority_queue|deque|list|forward_list|set|multiset|map|multimap|unordered_map|unordered_set|unordered_multimap|unordered_multiset)\s*<"
+    r"|\bvector\s*<\s*(?:vector|pair)\b"                      # vector<vector<int>> g; vector<pair<int,int>> adj[N]
+    r"|\bvector\s*<[^;()]*>\s+\w+\s*\["                        # vector<int> adj[N];
+    r"|\b(?:int|long|long long|bool|char|short)\s+\w+\s*\[[^\]]+\]\s*\[[^\]]+\]"  # int g[N][N];
+)
 
 
 def _has_self_pointer_struct(code: str) -> bool:
