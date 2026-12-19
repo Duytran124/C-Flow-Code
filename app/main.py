@@ -305,6 +305,23 @@ def favicon_png():
                     headers={"Cache-Control": "public, max-age=86400"})
 
 
+def _asset_version() -> str:
+    return str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "compile-vi.js", "favicon.png", "sw.js", "manifest.webmanifest"))))
+
+
+@app.api_route("/manifest.webmanifest", methods=["GET", "HEAD"], include_in_schema=False)
+def web_manifest():
+    return Response((STATIC / "manifest.webmanifest").read_bytes(), media_type="application/manifest+json",
+                    headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.api_route("/sw.js", methods=["GET", "HEAD"], include_in_schema=False)
+def service_worker():
+    # Mỗi lần web cập nhật file, số phiên bản đổi -> trình duyệt tải service worker mới và dọn cache cũ.
+    body = (STATIC / "sw.js").read_text(encoding="utf-8").replace("__VER__", _asset_version())
+    return Response(body, media_type="text/javascript", headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+
+
 @app.api_route("/", methods=["GET", "HEAD"])
 def index(request: Request):
     html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__BASE_URL__", _public_base(request))
