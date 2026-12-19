@@ -306,7 +306,7 @@ def favicon_png():
 
 
 def _asset_version() -> str:
-    return str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "compile-vi.js", "favicon.png", "sw.js", "manifest.webmanifest"))))
+    return str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "compile-vi.js", "anim.js", "favicon.png", "sw.js", "manifest.webmanifest"))))
 
 
 @app.api_route("/manifest.webmanifest", methods=["GET", "HEAD"], include_in_schema=False)
@@ -329,8 +329,8 @@ def index(request: Request):
     meta = f'<meta name="google-site-verification" content="{token}" />' if re.fullmatch(r"[\w-]{10,100}", token) else ""
     html = html.replace("__VERIFICATION__", meta)
     # Gắn số phiên bản vào file CSS/JS: file đổi thì địa chỉ đổi, trình duyệt buộc phải tải bản mới.
-    ver = str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "compile-vi.js", "favicon.png"))))
-    html = html.replace('/static/app.css"', f'/static/app.css?v={ver}"').replace('/static/app.js"', f'/static/app.js?v={ver}"').replace('/static/compile-vi.js"', f'/static/compile-vi.js?v={ver}"')
+    ver = str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "compile-vi.js", "anim.js", "favicon.png"))))
+    html = html.replace('/static/app.css"', f'/static/app.css?v={ver}"').replace('/static/app.js"', f'/static/app.js?v={ver}"').replace('/static/compile-vi.js"', f'/static/compile-vi.js?v={ver}"').replace('/static/anim.js"', f'/static/anim.js?v={ver}"')
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
