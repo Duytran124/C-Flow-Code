@@ -1,0 +1,19 @@
+{
+  "name": "C++ Flow – Chạy và debug C++ từng bước",
+  "short_name": "C++ Flow",
+  "description": "Chạy, debug từng bước và xem trực quan code C++ ngay trên trình duyệt.",
+  "id": "/",
+  "start_url": "/?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "vi",
+  "background_color": "#1e1e1e",
+  "theme_color": "#007acc",
+  "categories": ["education", "developer", "productivity"],
+  "icons": [
+    {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

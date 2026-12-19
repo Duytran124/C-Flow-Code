@@ -537,3 +537,12 @@ body.replay-view .main-col { grid-column: 1; }
 .ds-vertex.ds-vis { fill: #0e639c; stroke: #4fc1ff; }
 .ds-w { fill: #ce9178; font: 11.5px var(--mono); }
 .ds-ann { fill: #9cdcfe; font: 10.5px var(--mono); }
+
+/* v35: cài ứng dụng (PWA) */
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.install-button { padding: 5px 12px; background: #0e639c; color: #fff; border: 0; border-radius: 3px; font: 600 12.5px var(--sans, system-ui); cursor: pointer; white-space: nowrap; }
+.install-button:hover { background: #1177bb; }
+.install-help { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .55); display: grid; place-items: center; padding: 16px; }
+.install-help[hidden] { display: none; }
+.install-help-box { max-width: 380px; background: var(--panel, #252526); border: 1px solid var(--line, #3c3c3c); border-radius: 4px; padding: 16px 18px; line-height: 1.6; }
+.install-help-box ol { padding-left: 20px; margin: 10px 0 14px; }

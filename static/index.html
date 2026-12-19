@@ -4,7 +4,12 @@
   <meta charset="UTF-8" />
   <link rel="icon" href="/favicon.png" type="image/png" sizes="192x192" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/favicon.png" />
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="C++ Flow" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#007acc" />
   <title>C++ Flow – Chạy, debug từng bước và tìm lỗi code C++ online</title>
@@ -52,6 +57,7 @@
         <div class="brand-icon">C</div>
         <div><h1>C++ Flow</h1><p>Code. Run. Understand.</p></div>
       </div>
+      <button type="button" id="install-app" class="install-button" hidden title="Cài C++ Flow thành ứng dụng, mở như app thường">⬇ Cài ứng dụng</button>
     </header>
 
     <div class="toolbar">
@@ -341,6 +347,13 @@
     </footer>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="install-help" class="install-help" hidden role="dialog" aria-label="Cách cài ứng dụng">
+    <div class="install-help-box">
+      <b>Cài C++ Flow lên điện thoại</b>
+      <ol id="install-steps"></ol>
+      <button type="button" id="install-close" class="install-button">Đã hiểu</button>
+    </div>
+  </div>
   <script src="/static/compile-vi.js"></script>
   <script src="/static/app.js"></script>
 </body>

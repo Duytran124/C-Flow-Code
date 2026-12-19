@@ -2788,3 +2788,38 @@ async function forumSendComment(postId, nameInput, textInput, line, button) {
     }
   } catch { /* không có thống kê cũng không sao */ }
 })();
+
+
+// ---------- Cài web thành ứng dụng (PWA) ----------
+(function setupInstall() {
+  const btn = $("install-app");
+  const help = $("install-help");
+  if (!btn || !help) return;
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
+  }
+  if (standalone) return; // đang chạy như app rồi, không cần nút cài
+  let deferred = null;
+  const ua = navigator.userAgent || "";
+  const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const showSteps = (steps) => {
+    $("install-steps").innerHTML = steps.map((t) => `<li>${t}</li>`).join("");
+    help.hidden = false;
+  };
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferred = e; btn.hidden = false; });
+  window.addEventListener("appinstalled", () => { deferred = null; btn.hidden = true; });
+  if (isIOS) btn.hidden = false; // iPhone/iPad không có hộp thoại cài tự động: hướng dẫn thủ công
+  btn.addEventListener("click", async () => {
+    if (deferred) {
+      deferred.prompt();
+      try { await deferred.userChoice; } catch { /* người dùng đóng hộp thoại */ }
+      deferred = null;
+      btn.hidden = true;
+    } else if (isIOS) {
+      showSteps(["Mở trang này bằng <b>Safari</b>.", "Bấm nút <b>Chia sẻ</b> (hình vuông có mũi tên lên) ở thanh dưới.", "Chọn <b>Thêm vào Màn hình chính</b>, rồi bấm <b>Thêm</b>."]);
+    }
+  });
+  $("install-close").addEventListener("click", () => { help.hidden = true; });
+  help.addEventListener("click", (e) => { if (e.target === help) help.hidden = true; });
+})();
