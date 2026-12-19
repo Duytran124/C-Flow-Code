@@ -849,6 +849,96 @@ function dsContainerHtml(c) {
   }
 }
 
+
+function dsNetLayout(vs, edges) {
+  const n = vs.length;
+  const pos = {};
+  if (n <= 14) {
+    const R = Math.max(70, n * 17);
+    vs.forEach((v, i) => {
+      const a = -Math.PI / 2 + (2 * Math.PI * i) / n;
+      pos[v] = {x: R + 60 + R * Math.cos(a), y: R + 50 + R * Math.sin(a)};
+    });
+    return {pos, w: 2 * R + 120, h: 2 * R + 110};
+  }
+  // Nhiều đỉnh: sắp xếp lực đẩy/kéo (Fruchterman-Reingold), khởi tạo cố định nên kết quả ổn định.
+  const side = Math.max(420, 80 * Math.sqrt(n));
+  const k = Math.sqrt((side * side) / n) * 0.8;
+  vs.forEach((v, i) => {
+    const a = (2 * Math.PI * i) / n;
+    pos[v] = {x: side / 2 + (side / 2.4) * Math.cos(a), y: side / 2 + (side / 2.4) * Math.sin(a)};
+  });
+  for (let it = 0; it < 160; it++) {
+    const t = (side / 10) * (1 - it / 160);
+    const disp = {};
+    vs.forEach((v) => { disp[v] = {x: 0, y: 0}; });
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const a = vs[i], b = vs[j];
+      let dx = pos[a].x - pos[b].x, dy = pos[a].y - pos[b].y;
+      const d = Math.max(1, Math.hypot(dx, dy)), f = (k * k) / d;
+      dx /= d; dy /= d;
+      disp[a].x += dx * f; disp[a].y += dy * f; disp[b].x -= dx * f; disp[b].y -= dy * f;
+    }
+    edges.forEach(([u, v]) => {
+      if (u === v || !pos[u] || !pos[v]) return;
+      let dx = pos[u].x - pos[v].x, dy = pos[u].y - pos[v].y;
+      const d = Math.max(1, Math.hypot(dx, dy)), f = (d * d) / k;
+      dx /= d; dy /= d;
+      disp[u].x -= dx * f; disp[u].y -= dy * f; disp[v].x += dx * f; disp[v].y += dy * f;
+    });
+    vs.forEach((v) => {
+      const d = Math.max(1, Math.hypot(disp[v].x, disp[v].y)), m = Math.min(d, t);
+      pos[v].x = Math.min(side - 30, Math.max(30, pos[v].x + (disp[v].x / d) * m));
+      pos[v].y = Math.min(side - 30, Math.max(30, pos[v].y + (disp[v].y / d) * m));
+    });
+  }
+  return {pos, w: side, h: side};
+}
+
+function dsSvgNet(d, rows) {
+  const vs = d.vertices || [], R = 17;
+  const L = dsNetLayout(vs, d.edges || []);
+  const pos = L.pos;
+  const has = new Set((d.edges || []).map((e) => `${e[0]}>${e[1]}`));
+  let svg = `<svg xmlns="${DS_NS}" class="ds-svg" width="${L.w}" height="${L.h}" viewBox="0 0 ${L.w} ${L.h}" role="img"><defs><marker id="ds-narr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ds-arrow-head"/></marker></defs>`;
+  (d.edges || []).forEach(([u, v, w]) => {
+    const A = pos[u], B = pos[v];
+    if (!A || !B) return;
+    const mark = d.directed ? ' marker-end="url(#ds-narr)"' : "";
+    if (u === v) {
+      svg += `<path d="M${A.x - 8} ${A.y - R + 2} C${A.x - 30} ${A.y - R - 34} ${A.x + 30} ${A.y - R - 34} ${A.x + 8} ${A.y - R + 2}" class="ds-edge"${mark}/>`;
+      return;
+    }
+    const dx = B.x - A.x, dy = B.y - A.y, len = Math.max(1, Math.hypot(dx, dy)), ux = dx / len, uy = dy / len;
+    const curved = d.directed && has.has(`${v}>${u}`);
+    const off = curved ? 16 : 0, nx = -uy * off, ny = ux * off;
+    const x1 = A.x + ux * R + nx * 0.4, y1 = A.y + uy * R + ny * 0.4, x2 = B.x - ux * (R + (d.directed ? 3 : 0)) + nx * 0.4, y2 = B.y - uy * (R + (d.directed ? 3 : 0)) + ny * 0.4;
+    const cx = (A.x + B.x) / 2 + nx, cy = (A.y + B.y) / 2 + ny;
+    svg += curved ? `<path d="M${x1} ${y1} Q${cx} ${cy} ${x2} ${y2}" class="ds-edge"${mark}/>` : `<path d="M${x1} ${y1} L${x2} ${y2}" class="ds-edge"${mark}/>`;
+    if (w !== null && w !== undefined) {
+      svg += `<text x="${cx + (curved ? 0 : -uy * 9)}" y="${cy + (curved ? 0 : ux * 9) + 4}" text-anchor="middle" class="ds-w">${esc(String(w))}</text>`;
+    }
+  });
+  const ann = d.ann || {};
+  const visNames = Object.keys(ann).filter((k) => /vis|used|seen|mark|done|check|flag|open|close|inq|in_?stack|on/i.test(k));
+  const tagRe = /^(u|v|x|y|cur|curr|node|now|start|src|dst|from|to|par|parent|root|s|t|nxt|next|top|a|b|p|q)$/;
+  const tags = {};
+  (rows || []).forEach((r) => {
+    if (!tagRe.test(r.name) || !/^(int|long|long long|unsigned|short)/.test(r.type || "") || r.uninitialized) return;
+    const id = String(Number(r.value));
+    if (Number.isInteger(Number(r.value)) && pos[id] !== undefined) (tags[id] = tags[id] || []).push(r.name);
+  });
+  vs.forEach((v) => {
+    const P = pos[v];
+    const visited = visNames.some((k) => ann[k] && ann[k][String(v)]);
+    svg += `<circle cx="${P.x}" cy="${P.y}" r="${R}" class="ds-vertex${visited ? " ds-vis" : ""}"/><text x="${P.x}" y="${P.y + 4.5}" text-anchor="middle" class="ds-text">${v}</text>`;
+    const extra = Object.keys(ann).filter((k) => !visNames.includes(k) && ann[k][String(v)]).slice(0, 3).map((k) => `${k}=${ann[k][String(v)]}`);
+    extra.forEach((t, i) => { svg += `<text x="${P.x}" y="${P.y + R + 13 + i * 12}" text-anchor="middle" class="ds-ann">${esc(t)}</text>`; });
+    if (tags[v]) svg += `<text x="${P.x}" y="${P.y - R - 6}" text-anchor="middle" class="ds-tag">${esc(tags[v].join(","))} ▼</text>`;
+  });
+  return svg + "</svg>";
+}
+
 function renderDebugStructs(rows) {
   const panel = $("debug-ds-panel");
   const box = $("debug-ds");
@@ -897,6 +987,10 @@ function renderDebugStructs(rows) {
       const kind = (d.fields || []).filter((f) => !/prev|parent|back|up/i.test(f)).length >= 2 ? "cây" : ((d.fields || []).some((f) => /prev/i.test(f)) ? "danh sách liên kết đôi" : "danh sách liên kết");
       meta = `${kind} · ${(d.nodes || []).length} nút${d.truncated ? "+ (chỉ vẽ phần đầu)" : ""}`;
       body = d.root ? `<div class="ds-svg-wrap">${dsSvgGraph(d, tags)}</div>` : '<div class="ds-empty">nullptr (chưa có nút nào)</div>';
+    } else if (d.kind === "net") {
+      meta = `đồ thị · ${(d.vertices || []).length} đỉnh · ${(d.edges || []).length} cạnh · ${d.directed ? "có hướng" : "vô hướng"}${d.truncated ? " (chỉ vẽ phần đầu)" : ""}`;
+      const visHint = Object.keys(d.ann || {}).length ? `<div class="ds-cap">Đỉnh tô màu = đã thăm (vis/used...). Chữ dưới đỉnh: giá trị mảng cùng kích thước (num, low, dist...).</div>` : "";
+      body = `<div class="ds-svg-wrap">${dsSvgNet(d, rows)}</div>${visHint}`;
     } else {
       meta = `${d.container}<${(d.items || []).length}${d.truncated ? "+" : ""}>`;
       body = dsContainerHtml(d);

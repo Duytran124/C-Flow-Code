@@ -531,3 +531,9 @@ body.replay-view .main-col { grid-column: 1; }
 .ds-cell.ds-hot { border-color: #dcdcaa; color: #fff; }
 .ds-cap, .ds-more, .ds-empty { font-size: 12px; opacity: .7; }
 .ds-map td, .ds-map th { white-space: nowrap; }
+
+/* v33: đồ thị */
+.ds-vertex { fill: var(--panel-deep); stroke: var(--accent-soft); stroke-width: 1.6; }
+.ds-vertex.ds-vis { fill: #0e639c; stroke: #4fc1ff; }
+.ds-w { fill: #ce9178; font: 11.5px var(--mono); }
+.ds-ann { fill: #9cdcfe; font: 10.5px var(--mono); }
