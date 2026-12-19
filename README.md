@@ -276,3 +276,8 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 ## v38 — Bỏ khung "Biến hiện tại" và "Mảng & vector"
 - Hai khung ẩn đi (Sân khấu thay thế: tối đa 24 biến, 6 mảng, 24 ô/mảng). Dữ liệu vẫn lấy để vẽ Sân khấu/đồ thị.
 - Sửa: static/index.html, static/app.css, static/anim.js, README.md
+
+## v39
+- Mỗi người giữ tối đa 2 phiên debug cùng lúc (`CPPFLOW_DEBUG_PER_OWNER`, mặc định 2); vượt quá thì đóng phiên cũ nhất.
+- Bản ghi (link chia sẻ / tải .html) giờ mang theo cả đồ thị/cấu trúc dữ liệu; file .html tải về chứa luôn anim.js và hoạt động khi offline.
+- Ô Input hiện ngay trong chế độ Debug (đồng bộ với ô Input của chế độ Chạy).
