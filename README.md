@@ -272,3 +272,7 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
   (gán, swap, push_back, +1/-1...). Node mới của list/tree/stack/queue có hiệu ứng nảy ra.
 - Checkbox **Animation** để bật/tắt; tự tắt chip bay khi auto-play rất nhanh hoặc khi máy bật "giảm chuyển động".
 - File mới: static/anim.js. Sửa: app/main.py, static/index.html, static/app.js, static/app.css.
+
+## v38 — Bỏ khung "Biến hiện tại" và "Mảng & vector"
+- Hai khung ẩn đi (Sân khấu thay thế: tối đa 24 biến, 6 mảng, 24 ô/mảng). Dữ liệu vẫn lấy để vẽ Sân khấu/đồ thị.
+- Sửa: static/index.html, static/app.css, static/anim.js, README.md
