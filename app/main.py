@@ -162,7 +162,7 @@ async def heavy_admission(request: Request, call_next):
         _HEAVY["rejected"] += 1
         return _busy_response(path, "Bạn đang có yêu cầu chạy khác chưa xong. Hãy đợi nó xong rồi thử lại nhé.")
     need = MEM_NEED_DEBUG_MB if path == "/api/debug/start" else MEM_NEED_RUN_MB
-    if path == "/api/debug/start" and ip is not None and ip in _DEBUG_OWNER:
+    if path == "/api/debug/start" and ip is not None and len(_DEBUG_OWNER.get(ip, ())) >= DEBUG_PER_OWNER:
         need -= 150  # người này đang giữ 1 phiên cũ sẽ bị đóng khi mở phiên mới, nên được tính bù RAM
     remote_ok = remote.any_ok()  # có runner khác gánh bớt thì máy này không cần giữ chặt như khi chạy một mình
     if not remote_ok and not memguard.enough_for(need):  # sắp hết RAM: từ chối việc nặng MỚI để web không bị hệ điều hành "giết"
@@ -636,7 +636,8 @@ def crash(request: CrashRequest, http_request: Request):
         return {"status": "error", "kind": "runner", "message": str(exc)}
 
 
-_DEBUG_OWNER: dict[str, str] = {}
+DEBUG_PER_OWNER = max(1, int(os.environ.get("CPPFLOW_DEBUG_PER_OWNER", "2")))  # số phiên debug mỗi người được giữ cùng lúc
+_DEBUG_OWNER: dict[str, list] = {}
 _DEBUG_OWNER_LOCK = threading.Lock()
 
 
@@ -658,9 +659,13 @@ def debug_start(request: DebugRequest, http_request: Request):
         except remote.RemoteUnavailable:
             pass
     owner = None if getattr(http_request.state, "trusted", False) else _client_key(http_request)
-    if owner is not None:  # mỗi người chỉ giữ 1 phiên debug: bắt đầu phiên mới thì đóng phiên cũ (giải phóng RAM)
+    if owner is not None:  # mỗi người giữ tối đa DEBUG_PER_OWNER phiên: vượt quá thì đóng phiên CŨ NHẤT (giải phóng RAM)
+        previous = None
         with _DEBUG_OWNER_LOCK:
-            previous = _DEBUG_OWNER.pop(owner, None)
+            lst = _DEBUG_OWNER.get(owner, [])
+            if len(lst) >= DEBUG_PER_OWNER:
+                previous = lst.pop(0)
+            _DEBUG_OWNER[owner] = lst
         if previous:
             try:
                 debug_stop(previous)
@@ -675,7 +680,7 @@ def debug_start(request: DebugRequest, http_request: Request):
             with _DEBUG_OWNER_LOCK:
                 if len(_DEBUG_OWNER) > 5000:
                     _DEBUG_OWNER.clear()
-                _DEBUG_OWNER[owner] = snapshot["sessionId"]
+                _DEBUG_OWNER.setdefault(owner, []).append(snapshot["sessionId"])
         return snapshot
     except DebugDockerUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -697,6 +702,12 @@ def debug_step(session_id: str, request: StepRequest = StepRequest()):
 
 @app.post("/api/debug/{session_id}/stop")
 def debug_stop(session_id: str):
+    with _DEBUG_OWNER_LOCK:  # phiên đã đóng thì bỏ khỏi danh sách của chủ phiên
+        for key in list(_DEBUG_OWNER):
+            if session_id in _DEBUG_OWNER[key]:
+                _DEBUG_OWNER[key].remove(session_id)
+            if not _DEBUG_OWNER[key]:
+                _DEBUG_OWNER.pop(key, None)
     if remote.is_remote_session(session_id):
         try:
             return _remote_session_call(session_id, "stop", {})
