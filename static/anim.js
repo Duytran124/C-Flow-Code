@@ -1,7 +1,7 @@
 // Sân khấu animation cho Debug: biến là các khối, giá trị "bay" từ khối này sang khối khác khi dòng code chạy.
 (function () {
   const KEYWORDS = new Set(["int", "long", "short", "char", "bool", "double", "float", "unsigned", "signed", "auto", "const", "for", "while", "if", "else", "return", "cin", "cout", "endl", "std", "string", "vector", "size", "push_back", "pop_back", "begin", "end", "true", "false", "sizeof", "min", "max", "swap", "abs"]);
-  const MAX_SCALARS = 12, MAX_ARRAYS = 4, MAX_CELLS = 20;
+  const MAX_SCALARS = 24, MAX_ARRAYS = 6, MAX_CELLS = 24;
   const api = {enabled: true, getLine: () => "", getSpeed: () => 600, prev: null, timers: []};
   const reduced = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const $ = (id) => document.getElementById(id);

@@ -596,3 +596,6 @@ body.replay-view .main-col { grid-column: 1; }
 .ds-cell.ds-new { animation: dsDrop .5s ease-out; }
 body.anim-off .stg-pop, body.anim-off .stg-grow, body.anim-off .stg-new, body.anim-off .ds-new { animation: none; }
 @media (prefers-reduced-motion: reduce) { .stg-pop, .stg-grow, .stg-new, .ds-new { animation: none !important; } }
+
+/* v38: bỏ khung Biến hiện tại + Mảng & vector (Sân khấu đã thay) */
+.panel-gone{display:none !important}
