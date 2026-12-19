@@ -248,3 +248,8 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 - Nhận dạng: `vector<int> adj[N]`, `vector<pair<int,int>> adj[N]` (có trọng số), `vector<vector<int>>`, ma trận kề `int g[N][N]` (tên như adj/mat/graph/g/a/cost/dist), danh sách cạnh `vector<pair<int,int>> edges`.
 - Đọc thẳng bộ nhớ qua GDB nên mảng 100005 phần tử vẫn nhanh; chỉ vẽ tối đa 30 đỉnh / 90 cạnh.
 - Tự nhận có hướng/vô hướng, hiện trọng số; đỉnh được tô màu khi mảng `vis/used...` khác 0; số `num/low/dist...` hiện dưới đỉnh; biến `u, v, cur...` hiện thành nhãn trên đỉnh.
+
+## v34 – Debug nhanh với mảng nhiều vector
+
+- Mảng gồm nhiều vector (`vector<int> adj[N]`, `vector<vector<int>>`) không còn liệt kê từng phần tử ở khung "Mảng & vector" (mỗi bước mất ~1 giây). Hình đồ thị ở khung "Cấu trúc dữ liệu" thay thế.
+- Đo trên code tìm khớp/cầu với `edge[100005]`: 1,24 giây -> 0,09 giây mỗi bước.
