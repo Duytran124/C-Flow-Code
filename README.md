@@ -242,3 +242,9 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 - Trang quản trị `/stats` (nhập `FORUM_ADMIN_TOKEN`): hôm nay, 7 ngày, 30 ngày, tổng và biểu đồ theo ngày.
 - Tổng lượt xem hiện ở thanh dưới cùng của web.
 - Lưu cùng database với diễn đàn: có `DATABASE_URL` (Neon) thì lưu lâu dài, không thì mất khi web khởi động lại.
+
+## v33 – Vẽ đồ thị khi debug
+
+- Nhận dạng: `vector<int> adj[N]`, `vector<pair<int,int>> adj[N]` (có trọng số), `vector<vector<int>>`, ma trận kề `int g[N][N]` (tên như adj/mat/graph/g/a/cost/dist), danh sách cạnh `vector<pair<int,int>> edges`.
+- Đọc thẳng bộ nhớ qua GDB nên mảng 100005 phần tử vẫn nhanh; chỉ vẽ tối đa 30 đỉnh / 90 cạnh.
+- Tự nhận có hướng/vô hướng, hiện trọng số; đỉnh được tô màu khi mảng `vis/used...` khác 0; số `num/low/dist...` hiện dưới đỉnh; biến `u, v, cur...` hiện thành nhãn trên đỉnh.
