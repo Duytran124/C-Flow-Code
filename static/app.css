@@ -546,3 +546,19 @@ body.replay-view .main-col { grid-column: 1; }
 .install-help[hidden] { display: none; }
 .install-help-box { max-width: 380px; background: var(--panel, #252526); border: 1px solid var(--line, #3c3c3c); border-radius: 4px; padding: 16px 18px; line-height: 1.6; }
 .install-help-box ol { padding-left: 20px; margin: 10px 0 14px; }
+
+/* v36: thống kê trong khung quản trị */
+.forum-stats { padding: 4px 0 24px; }
+.st-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.st-card { border: 1px solid var(--line); border-radius: 3px; padding: 10px 12px; background: var(--panel-deep); }
+.st-card b { display: block; font-size: 24px; color: #4fc1ff; line-height: 1.2; }
+.st-card span { font-size: 12.5px; opacity: .75; }
+.st-card small { display: block; font-size: 11.5px; opacity: .6; margin-top: 2px; }
+.st-h { font-size: 13.5px; margin: 18px 0 8px; }
+.st-h small { font-weight: 400; opacity: .6; }
+.st-chart { display: flex; align-items: flex-end; gap: 4px; height: 120px; padding: 6px 2px 18px; border-bottom: 1px solid var(--line); }
+.st-bar { position: relative; flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.st-bar i { display: block; width: 100%; background: #0e639c; border-radius: 2px 2px 0 0; }
+.st-bar:hover i { background: #4fc1ff; }
+.st-bar em { position: absolute; bottom: -17px; left: 0; right: 0; text-align: center; font: 10.5px var(--mono); font-style: normal; opacity: .6; }
+.st-note { font-size: 12px; opacity: .7; margin-top: 14px; }

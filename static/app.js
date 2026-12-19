@@ -2441,14 +2441,62 @@ function setAdminMode(on) {
   }).catch(() => {});
 }
 
+let statsTimer = null;
 function showForumTab(tab) {
-  const queue = tab === "queue";
+  const queue = tab === "queue", stats = tab === "stats";
   $("forum-queue").hidden = !queue;
-  $("forum-cards").hidden = queue;
-  $("forum-more").parentElement.hidden = queue;
-  $("fa-tab-posts").classList.toggle("active", !queue);
+  $("forum-stats").hidden = !stats;
+  $("forum-cards").hidden = queue || stats;
+  $("forum-more").parentElement.hidden = queue || stats;
+  $("fa-tab-posts").classList.toggle("active", !queue && !stats);
   $("fa-tab-queue").classList.toggle("active", queue);
+  $("fa-tab-stats").classList.toggle("active", stats);
+  clearInterval(statsTimer);
+  statsTimer = null;
   if (queue) forumLoadQueue();
+  if (stats) {
+    forumLoadStats();
+    statsTimer = setInterval(() => { if ($("forum-stats").hidden || $("forum").hidden) { clearInterval(statsTimer); statsTimer = null; } else forumLoadStats(); }, 10000);
+  }
+}
+
+function fmtDuration(sec) {
+  if (sec < 60) return `${sec}s`;
+  if (sec < 3600) return `${Math.floor(sec / 60)} phút`;
+  return `${Math.floor(sec / 3600)}g ${Math.floor((sec % 3600) / 60)}p`;
+}
+
+async function forumLoadStats() {
+  const box = $("forum-stats");
+  try {
+    const d = await forumApi("GET", "/api/stats?days=14");
+    const num = (n) => Number(n).toLocaleString("vi-VN");
+    const stat = (n, label, extra = "") => `<div class="st-card"><b>${num(n)}</b><span>${label}</span>${extra}</div>`;
+    const viewName = {run: "Chạy", debug: "Debug", stress: "Tìm lỗi", forum: "Diễn đàn"};
+    const o = d.online || {count: 0, list: []};
+    const maxViews = Math.max(1, ...d.days.map((x) => x.views));
+    const bars = d.days.map((x) => `<div class="st-bar" title="${x.day}: ${x.views} lượt xem, ${x.visitors} người"><i style="height:${Math.max(2, (x.views / maxViews) * 100)}%"></i><em>${x.day.slice(8)}</em></div>`).join("");
+    const rows = o.list.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r.ip)}</td><td>${esc(r.device)}</td><td>${r.views.map((v) => viewName[v] || v).join(", ")}${r.tabs > 1 ? ` · ${r.tabs} tab` : ""}</td><td>${fmtDuration(r.seconds)}</td></tr>`).join("");
+    const load = d.load || {};
+    const runners = (load.runners || []).map((r) => `${r.kind || "?"}: ${r.ok ? "ok" : "tắt"}`).join(" · ");
+    const peakTxt = o.peak ? `Đỉnh ${o.peak} người` : "";
+    box.innerHTML = `
+      <div class="st-grid">
+        ${stat(o.count, "Đang online", `<small>${o.tabs || 0} tab · ${peakTxt}</small>`)}
+        ${stat(d.today.views, "Lượt xem hôm nay", `<small>${num(d.today.visitors)} người</small>`)}
+        ${stat(d.last7.views, "Lượt xem 7 ngày")}
+        ${stat(d.last30.views, "Lượt xem 30 ngày")}
+        ${stat(d.totalViews, "Tổng lượt xem")}
+        ${stat(load.heavy || 0, "Lệnh đang chạy", `<small>tối đa ${load.cap || "?"} · bị từ chối ${load.rejected || 0}</small>`)}
+      </div>
+      <h3 class="st-h">14 ngày gần đây <small>(cột = lượt xem)</small></h3>
+      <div class="st-chart">${bars}</div>
+      <h3 class="st-h">Người đang online</h3>
+      ${rows ? `<table class="debug-table"><thead><tr><th>Mã</th><th>IP (che bớt)</th><th>Thiết bị</th><th>Đang ở</th><th>Đã ở</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="forum-empty">Chưa có ai online.</p>'}
+      <p class="st-note">${runners ? `Máy chạy phụ — ${esc(runners)}.<br>` : ""}Dữ liệu online tính theo 75 giây gần nhất và tự làm mới mỗi 10 giây. ${d.storage === "postgres" ? "Lượt xem lưu trên Neon (không mất khi khởi động lại)." : "<b>Lượt xem đang lưu tạm: sẽ mất khi web khởi động lại — hãy đặt DATABASE_URL (Neon).</b>"}</p>`;
+  } catch (error) {
+    box.innerHTML = `<p class="forum-empty">Không tải được thống kê: ${esc(error.message)}</p>`;
+  }
 }
 
 async function forumLoadQueue() {
@@ -2504,6 +2552,7 @@ function queueCard(item) {
 
 $("fa-tab-posts").addEventListener("click", () => showForumTab("posts"));
 $("fa-tab-queue").addEventListener("click", () => showForumTab("queue"));
+$("fa-tab-stats").addEventListener("click", () => showForumTab("stats"));
 
 $("forum-admin").addEventListener("click", async () => {
   if (forum.admin) {
@@ -2822,4 +2871,29 @@ async function forumSendComment(postId, nameInput, textInput, line, button) {
   });
   $("install-close").addEventListener("click", () => { help.hidden = true; });
   help.addEventListener("click", (e) => { if (e.target === help) help.hidden = true; });
+})();
+
+
+// ---------- Số người đang online: mỗi tab gửi một "nhịp tim" 30 giây/lần khi đang được xem ----------
+(function presence() {
+  let tab = "";
+  try { tab = sessionStorage.getItem("cf-tab") || ""; } catch { tab = ""; }
+  if (!tab) {
+    tab = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+    try { sessionStorage.setItem("cf-tab", tab); } catch { /* bỏ qua */ }
+  }
+  const el = $("online-count");
+  async function beat() {
+    if (document.hidden) return;
+    const view = $("forum") && !$("forum").hidden ? "forum" : (($("workspace") && $("workspace").dataset.view) || "run");
+    try {
+      const res = await fetch("/api/ping", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({tab, view}), keepalive: true});
+      if (!res.ok) return;
+      const data = await res.json();
+      if (el && Number.isFinite(data.online) && data.online > 0) { el.textContent = `● ${data.online} online`; el.hidden = false; }
+    } catch { /* mất mạng thì bỏ qua */ }
+  }
+  beat();
+  setInterval(beat, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) beat(); });
 })();
