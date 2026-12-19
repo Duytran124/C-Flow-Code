@@ -1652,6 +1652,19 @@ class DebugSession:
                         variable["numChildren"] = 0
                         continue
 
+                    # Mảng gồm nhiều vector (vector<int> adj[N], vector<vector<int>>): liệt kê từng phần tử rất chậm
+                    # (GDB phải "in đẹp" từng vector, ~1 giây mỗi bước) nên không in; hình vẽ nằm ở khung "Cấu trúc dữ liệu".
+                    nested_vectors = var_type.count("vector<") >= 2 or (
+                        var_type.startswith("std::vector<") and var_type.rstrip().endswith("]")
+                    )
+                    if nested_vectors:
+                        variable["arrayLike"] = False
+                        variable["expandable"] = False
+                        variable["numChildren"] = 0
+                        variable["children"] = []
+                        variable["value"] = "(nhiều vector — xem hình ở khung Cấu trúc dữ liệu)"
+                        continue
+
                     is_vector = (
                         "vector<" in var_type
                         or "std::array<" in var_type
