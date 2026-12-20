@@ -22,7 +22,7 @@ MAX_INPUT_BYTES = 20_000
 COMPILE_TIMEOUT_SECONDS = 30
 COMMAND_TIMEOUT_SECONDS = 30
 SESSION_TTL_SECONDS = int(os.environ.get("CPPFLOW_DEBUG_IDLE_SECONDS", "150"))  # phiên không hoạt động quá lâu sẽ bị đóng để nhả RAM
-MAX_ARRAY_ITEMS = 100
+MAX_ARRAY_ITEMS = 30  # Sân khấu chỉ vẽ tối đa 24 ô mỗi mảng; đọc ít phần tử hơn thì mỗi bước nhẹ hơn nhiều
 MAX_OUTPUT_BYTES = 20_000
 USER_SOURCE_NAME = "main.cpp"
 
