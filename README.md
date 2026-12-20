@@ -316,3 +316,7 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 ## v49
 - Máy phụ chỉ bị coi là hỏng sau 3 lần lỗi liên tiếp (trước đây 1 lần chậm là bị loại ngay) và health chờ 10 giây thay vì 3. Khi có nhiều người cùng debug, máy phụ 0,1 CPU trả lời chậm nên hay bị "tắt nhầm", làm web chính tưởng không còn máy phụ nào.
 - Thêm tools/loaddebug.py để mô phỏng N người cùng debug.
+
+## v50
+- Mở debug gặp "máy đang đông" (HTTP 503) thì trình duyệt tự thử lại tối đa 4 lần (chờ 4/6/8/10 giây) và báo "Đang xếp hàng", thay vì bắt bấm lại.
+- tools/loaddebug.py mặc định mô phỏng đúng việc tự thử lại (thêm `--no-retry` để tắt).
