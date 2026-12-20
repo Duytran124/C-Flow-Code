@@ -138,7 +138,7 @@ def _busy_response(path: str, message: str):
     return JSONResponse(body, headers=headers)
 
 
-APP_VERSION = "v52"  # hiện ở /api/health để biết máy nào đang chạy bản nào
+APP_VERSION = "v53"  # hiện ở /api/health để biết máy nào đang chạy bản nào
 
 
 _DEBUG_TRACE: "deque[str]" = deque(maxlen=10)  # vì sao các lần mở debug gần đây chạy ở máy nào (hiện ở /api/health)

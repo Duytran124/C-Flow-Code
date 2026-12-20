@@ -42,7 +42,8 @@ RUN_TIMEOUT = 75
 START_TIMEOUT = 75
 STEP_TIMEOUT = 45
 HEALTH_INTERVAL_DOCKER = 8      # giây giữa các lần kiểm tra runner Docker
-HEALTH_INTERVAL_DIRECT = 20     # runner phụ: kiểm tra thưa hơn (việc kiểm tra cũng giữ cho nó không ngủ)
+HEALTH_INTERVAL_DIRECT = 10     # runner phụ: kiểm tra thưa hơn (việc kiểm tra cũng giữ cho nó không ngủ)
+BUSY_COOLDOWN = 3.0             # giây: runner báo bận thì đừng gửi tiếp trong khoảng này
 FAILS_BEFORE_DOWN = 3          # số lần lỗi liên tiếp trước khi coi runner là hỏng
 RETRY_WITHIN_SECONDS = 5        # chỉ thử runner khác nếu lỗi kết nối xảy ra NHANH (tránh chờ gấp đôi)
 MAX_RESPONSE_BYTES = 2_000_000
@@ -68,6 +69,7 @@ class _Runner:
         self.cap = 8
         self.free_mb: float | None = None
         self.version = ""
+        self.busy_until = 0.0    # runner vừa báo "bận" thì tạm nghỉ vài giây (không phải 20 giây chờ health)
         self.fails = 0           # số lần lỗi liên tiếp (chỉ coi là hỏng khi lỗi nhiều lần liên tiếp)
         self.dbg_n = 0           # số phiên debug đang có trên runner (web chính cộng thêm ngay khi gửi đi, health sẽ chỉnh lại)
         self.dbg_cap = 99
@@ -81,7 +83,8 @@ class _Runner:
         return self.load() / max(1, self.cap)
 
     def has_room(self) -> bool:
-        return self.ok and self.load() < self.cap and (self.free_mb is None or self.free_mb >= 150)
+        return (self.ok and self.load() < self.cap and time.monotonic() >= self.busy_until
+                and (self.free_mb is None or self.free_mb >= 150))
 
     def usable_kind(self) -> bool:
         return self.kind == "docker" or (self.kind == "direct" and ALLOW_DIRECT)
@@ -293,7 +296,7 @@ def post(path: str, payload: Any, timeout: float, runner: int | None = None) -> 
             data.get("kind") == "busy" or (status_code == 503 and "detail" in data))  # runner còn sống nhưng đang đầy
         if is_busy:
             with _LOCK:
-                item.heavy = max(item.heavy, item.cap)  # coi như đầy cho tới lần kiểm tra sức khỏe kế tiếp
+                item.busy_until = time.monotonic() + BUSY_COOLDOWN  # tạm nghỉ vài giây rồi thử lại, không khóa tới lần health sau
             busy_reply = (status_code, data)
             if runner is not None:
                 return busy_reply
