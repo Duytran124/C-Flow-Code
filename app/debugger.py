@@ -21,7 +21,7 @@ MAX_SOURCE_BYTES = 100_000
 MAX_INPUT_BYTES = 20_000
 COMPILE_TIMEOUT_SECONDS = 30
 COMMAND_TIMEOUT_SECONDS = 30
-SESSION_TTL_SECONDS = int(os.environ.get("CPPFLOW_DEBUG_IDLE_SECONDS", "300"))  # phiên không hoạt động quá lâu sẽ bị đóng để nhả RAM
+SESSION_TTL_SECONDS = int(os.environ.get("CPPFLOW_DEBUG_IDLE_SECONDS", "150"))  # phiên không hoạt động quá lâu sẽ bị đóng để nhả RAM
 MAX_ARRAY_ITEMS = 100
 MAX_OUTPUT_BYTES = 20_000
 USER_SOURCE_NAME = "main.cpp"
@@ -590,6 +590,19 @@ def _pretty_type(type_name: str) -> str:
     text = re.sub(r"\bbasic_string<char>", "string", text)
     text = re.sub(r"\s+>", ">", text)
     return text
+
+
+class DebuggerBusy(RuntimeError):
+    """Máy này đã đủ số phiên debug: không phải lỗi của code người dùng, nên báo "bận" (HTTP 503) để web chính đổi sang máy khác."""
+
+
+def session_count() -> int:
+    with _SESSIONS_LOCK:
+        return len(_SESSIONS)
+
+
+def sessions_full() -> bool:
+    return sandbox.resolve_mode(need_gdb=True) == "direct" and session_count() >= sandbox.MAX_DEBUG_SESSIONS
 
 
 class DebuggerError(RuntimeError):
@@ -2001,7 +2014,7 @@ def start_debug(code: str, stdin: str) -> dict[str, Any]:
         with _SESSIONS_LOCK:
             active = len(_SESSIONS)
         if active >= sandbox.MAX_DEBUG_SESSIONS:
-            raise DebuggerError(
+            raise DebuggerBusy(
                 "Máy chủ đang có quá nhiều phiên debug. Hãy thử lại sau ít phút."
             )
     session = DebugSession(code, stdin)
@@ -2020,7 +2033,16 @@ def step_debug(session_id: str, into: bool = False) -> dict[str, Any]:
         session = _SESSIONS.get(session_id)
     if not session:
         raise KeyError("Phiên debug không tồn tại hoặc đã hết hạn. Hãy bấm Bắt đầu debug lại.")
-    return session.step(into=into)
+    snapshot = session.step(into=into)
+    if isinstance(snapshot, dict) and snapshot.get("finished"):
+        # Chương trình đã chạy xong: nhả gdb ngay để máy nhận người khác (các bước đã lưu ở trình duyệt nên vẫn tua/lùi được).
+        with _SESSIONS_LOCK:
+            _SESSIONS.pop(session_id, None)
+        try:
+            session.close()
+        except Exception:
+            pass
+    return snapshot
 
 
 def stop_debug(session_id: str) -> dict[str, Any]:
