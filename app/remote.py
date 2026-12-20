@@ -67,6 +67,8 @@ class _Runner:
         self.cap = 8
         self.free_mb: float | None = None
         self.version = ""
+        self.dbg_n = 0           # số phiên debug đang có trên runner (web chính cộng thêm ngay khi gửi đi, health sẽ chỉnh lại)
+        self.dbg_cap = 99
         self.dbg = ""            # "số phiên debug/giới hạn" của runner, để dễ chẩn đoán
         self.checked = 0.0
 
@@ -150,6 +152,9 @@ def _check(runner: _Runner) -> None:
                 runner.cap = max(1, int(load.get("cap", 8) or 8))
                 runner.free_mb = float(mem["freeMb"]) if mem.get("freeMb") is not None else None
                 dbg = load.get("debug") if isinstance(load.get("debug"), dict) else None
+                if dbg:
+                    runner.dbg_n = int(dbg.get("sessions", 0) or 0)
+                    runner.dbg_cap = max(1, int(dbg.get("cap", 99) or 99))
                 runner.version = str(data.get("version", "cũ (<v46)"))
                 runner.dbg = f"{dbg.get('sessions')}/{dbg.get('cap')}" if dbg else "?"
                 runner.checked = time.monotonic()
@@ -181,22 +186,27 @@ def _ensure_thread() -> None:
     threading.Thread(target=_loop, name="remote-health", daemon=True).start()
 
 
-def _candidates(local_busy: bool) -> list[_Runner]:
+def _candidates(local_busy: bool, debug: bool = False) -> list[_Runner]:
     """Runner nên thử, theo thứ tự ưu tiên: Docker (mọi lúc), rồi runner phụ direct (chỉ khi máy chính bận)."""
+    if debug:  # mở phiên debug: trải đều, runner ÍT phiên debug nhất trước (mỗi phiên có CPU riêng thì chạy nhanh hơn)
+        with _LOCK:
+            pool = [r for r in RUNNERS if r.has_room() and r.dbg_n < r.dbg_cap and r.usable_kind()]
+            return sorted(pool, key=lambda r: (r.dbg_n, r.ratio()))
     with _LOCK:
         docker = sorted((r for r in RUNNERS if r.has_room() and r.kind == "docker"), key=lambda r: r.ratio())
         direct = sorted((r for r in RUNNERS if r.has_room() and r.kind == "direct" and ALLOW_DIRECT), key=lambda r: r.ratio())
     return docker + (direct if local_busy else [])
 
 
-def available(local_busy: bool | None = None) -> bool:
+def available(local_busy: bool | None = None, debug: bool = False) -> bool:
     """Có runner dùng được cho việc này không? (Docker mọi lúc; runner phụ chỉ khi máy chính đang bận.)"""
     if not enabled():
         return False
     _ensure_thread()
     busy = _LOCAL_BUSY() if local_busy is None else local_busy
+    _TL.debug = debug
     _TL.force_busy = local_busy  # post() dùng đúng cách đánh giá "máy chính bận" này (vd: debug cần nhiều RAM hơn chạy thường)
-    chosen = _candidates(busy)
+    chosen = _candidates(busy, debug)
     _TL.selected = chosen[0].index if chosen else None
     return bool(chosen)
 
@@ -249,7 +259,7 @@ def post(path: str, payload: Any, timeout: float, runner: int | None = None) -> 
     else:
         selected = getattr(_TL, "selected", None)
         forced = getattr(_TL, "force_busy", None)
-        chosen = _candidates(_LOCAL_BUSY() if forced is None else forced)
+        chosen = _candidates(_LOCAL_BUSY() if forced is None else forced, bool(getattr(_TL, "debug", False)))
         if selected is not None:  # ưu tiên đúng runner mà available() vừa chọn
             chosen.sort(key=lambda r: r.index != selected)
         order = chosen
@@ -293,6 +303,9 @@ def post(path: str, payload: Any, timeout: float, runner: int | None = None) -> 
                 raise last
             continue
         _TL.last = item.index
+        if path == "/api/debug/start" and status_code == 200:
+            with _LOCK:
+                item.dbg_n += 1
         return status_code, data
     if busy_reply is not None:
         return busy_reply  # mọi runner đều đang đầy: trả lời "bận" để web chính tự quyết (thường là chạy trên máy mình)

@@ -137,7 +137,7 @@ def _busy_response(path: str, message: str):
     return JSONResponse(body, headers=headers)
 
 
-APP_VERSION = "v46"  # hiện ở /api/health để biết máy nào đang chạy bản nào
+APP_VERSION = "v47"  # hiện ở /api/health để biết máy nào đang chạy bản nào
 
 
 def _log_error(where: str, exc: BaseException) -> None:
@@ -659,8 +659,9 @@ def debug_start(request: DebugRequest, http_request: Request):
     if _rate_limited(http_request):
         raise HTTPException(status_code=429, detail=RATE_LIMIT_MESSAGE)
     # Debug cần nhiều RAM hơn chạy thường: máy chính chưa đủ RAM cho 1 phiên debug nữa thì coi là "bận" để nhờ máy phụ.
-    debug_busy_local = _local_busy() or not memguard.enough_for(MEM_NEED_DEBUG_MB) or _debug_sessions_full()
-    if remote.enabled() and remote.DEBUG_ENABLED and remote.available(debug_busy_local):
+    # Mỗi máy free chỉ có 0,1 CPU nên càng nhiều phiên trên 1 máy càng chậm: ưu tiên máy phụ ÍT phiên debug nhất,
+    # máy chính chỉ nhận khi không còn máy phụ nào.
+    if remote.enabled() and remote.DEBUG_ENABLED and remote.available(True, debug=True):
         try:
             status, data = remote.post(
                 "/api/debug/start", {"code": request.code, "input": request.input},
