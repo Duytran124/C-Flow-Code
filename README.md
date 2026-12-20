@@ -281,3 +281,7 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 - Mỗi người giữ tối đa 2 phiên debug cùng lúc (`CPPFLOW_DEBUG_PER_OWNER`, mặc định 2); vượt quá thì đóng phiên cũ nhất.
 - Bản ghi (link chia sẻ / tải .html) giờ mang theo cả đồ thị/cấu trúc dữ liệu; file .html tải về chứa luôn anim.js và hoạt động khi offline.
 - Ô Input hiện ngay trong chế độ Debug (đồng bộ với ô Input của chế độ Chạy).
+
+## v40
+- Ô Input trong Debug tô màu theo cin: xanh = đã đọc, vàng = sắp đọc ở dòng đang dừng (tính từ các bước đã ghi nên tiến/lùi/tua đều đúng).
+- Không còn giới hạn số phiên debug mỗi người (mặc định `CPPFLOW_DEBUG_PER_OWNER=0` = không giới hạn). Phiên bỏ không dùng 5 phút (`CPPFLOW_DEBUG_IDLE_SECONDS`) vẫn tự đóng để nhả RAM.
