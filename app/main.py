@@ -162,7 +162,7 @@ async def heavy_admission(request: Request, call_next):
         _HEAVY["rejected"] += 1
         return _busy_response(path, "Bạn đang có yêu cầu chạy khác chưa xong. Hãy đợi nó xong rồi thử lại nhé.")
     need = MEM_NEED_DEBUG_MB if path == "/api/debug/start" else MEM_NEED_RUN_MB
-    if path == "/api/debug/start" and ip is not None and len(_DEBUG_OWNER.get(ip, ())) >= DEBUG_PER_OWNER:
+    if path == "/api/debug/start" and ip is not None and DEBUG_PER_OWNER > 0 and len(_DEBUG_OWNER.get(ip, ())) >= DEBUG_PER_OWNER:
         need -= 150  # người này đang giữ 1 phiên cũ sẽ bị đóng khi mở phiên mới, nên được tính bù RAM
     remote_ok = remote.any_ok()  # có runner khác gánh bớt thì máy này không cần giữ chặt như khi chạy một mình
     if not remote_ok and not memguard.enough_for(need):  # sắp hết RAM: từ chối việc nặng MỚI để web không bị hệ điều hành "giết"
@@ -636,7 +636,7 @@ def crash(request: CrashRequest, http_request: Request):
         return {"status": "error", "kind": "runner", "message": str(exc)}
 
 
-DEBUG_PER_OWNER = max(1, int(os.environ.get("CPPFLOW_DEBUG_PER_OWNER", "2")))  # số phiên debug mỗi người được giữ cùng lúc
+DEBUG_PER_OWNER = max(0, int(os.environ.get("CPPFLOW_DEBUG_PER_OWNER", "0")))  # 0 = không giới hạn; >0 = số phiên debug tối đa mỗi người
 _DEBUG_OWNER: dict[str, list] = {}
 _DEBUG_OWNER_LOCK = threading.Lock()
 
@@ -663,7 +663,7 @@ def debug_start(request: DebugRequest, http_request: Request):
         previous = None
         with _DEBUG_OWNER_LOCK:
             lst = _DEBUG_OWNER.get(owner, [])
-            if len(lst) >= DEBUG_PER_OWNER:
+            if DEBUG_PER_OWNER > 0 and len(lst) >= DEBUG_PER_OWNER:
                 previous = lst.pop(0)
             _DEBUG_OWNER[owner] = lst
         if previous:
