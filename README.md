@@ -288,3 +288,10 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 
 ## v41
 - Sửa lỗi "phiên debug thứ 3 báo lỗi dù có máy phụ": khi mở debug, máy chính tính "bận" theo ngưỡng RAM của DEBUG (260 MB) chứ không phải của chạy thường (230 MB), nên hết chỗ cho debug là tự nhờ máy phụ thay vì từ chối.
+
+## v42
+- Sửa "Máy chủ đang có quá nhiều phiên debug" dù còn máy phụ: mỗi máy nhỏ chỉ giữ tối đa 2 phiên debug (`CPPFLOW_MAX_DEBUG_SESSIONS`). Trước đây máy chính đầy 2 phiên không tính là "bận" nên không nhờ máy phụ, và lỗi "đầy phiên" bị trả mã 400 nên không được chuyển máy. Giờ máy chính tính cả số phiên khi quyết định nhờ máy phụ, và "đầy phiên" trả 503 (bận) để tự đổi máy.
+
+## v43
+- Chương trình debug chạy xong thì server nhả gdb ngay (các bước đã lưu ở trình duyệt nên vẫn tua/lùi được).
+- Thời gian chờ phiên bỏ không mặc định 150 giây (trước là 300). Đổi bằng `CPPFLOW_DEBUG_IDLE_SECONDS`.
