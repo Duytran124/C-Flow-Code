@@ -596,9 +596,12 @@ class DebuggerBusy(RuntimeError):
     """Máy này đã đủ số phiên debug: không phải lỗi của code người dùng, nên báo "bận" (HTTP 503) để web chính đổi sang máy khác."""
 
 
+_PENDING = [0]  # số phiên đang được tạo (chưa vào _SESSIONS)
+
+
 def session_count() -> int:
     with _SESSIONS_LOCK:
-        return len(_SESSIONS)
+        return len(_SESSIONS) + _PENDING[0]
 
 
 def sessions_full() -> bool:
@@ -2011,13 +2014,22 @@ def _cleanup_expired() -> None:
 def start_debug(code: str, stdin: str) -> dict[str, Any]:
     _cleanup_expired()
     if sandbox.resolve_mode(need_gdb=True) == "direct":
-        with _SESSIONS_LOCK:
-            active = len(_SESSIONS)
-        if active >= sandbox.MAX_DEBUG_SESSIONS:
-            raise DebuggerBusy(
-                "Máy chủ đang có quá nhiều phiên debug. Hãy thử lại sau ít phút."
-            )
-    session = DebugSession(code, stdin)
+        with _SESSIONS_LOCK:  # giữ chỗ ngay trong lúc kiểm tra để nhiều người bấm cùng lúc không vượt giới hạn
+            active = len(_SESSIONS) + _PENDING[0]
+            if active >= sandbox.MAX_DEBUG_SESSIONS:
+                raise DebuggerBusy(
+                    "Máy chủ đang có quá nhiều phiên debug. Hãy thử lại sau ít phút."
+                )
+            _PENDING[0] += 1
+        reserved = True
+    else:
+        reserved = False
+    try:
+        session = DebugSession(code, stdin)
+    finally:
+        if reserved:
+            with _SESSIONS_LOCK:
+                _PENDING[0] -= 1
     with _SESSIONS_LOCK:
         _SESSIONS[session.id] = session
     snapshot = session.initial_snapshot()

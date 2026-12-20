@@ -1,4 +1,5 @@
 import hashlib
+import json
 import hmac
 import os
 import re
@@ -137,7 +138,14 @@ def _busy_response(path: str, message: str):
     return JSONResponse(body, headers=headers)
 
 
-APP_VERSION = "v47"  # hiện ở /api/health để biết máy nào đang chạy bản nào
+APP_VERSION = "v48"  # hiện ở /api/health để biết máy nào đang chạy bản nào
+
+
+_DEBUG_TRACE: "deque[str]" = deque(maxlen=10)  # vì sao các lần mở debug gần đây chạy ở máy nào (hiện ở /api/health)
+
+
+def _trace(message: str) -> None:
+    _DEBUG_TRACE.append(time.strftime("%H:%M:%S ") + message)
 
 
 def _log_error(where: str, exc: BaseException) -> None:
@@ -348,7 +356,8 @@ def index(request: Request):
 def _load() -> dict:
     return {"heavy": _HEAVY["inflight"], "cap": HEAVY_CAP, "rejected": _HEAVY["rejected"],
             "busy": _HEAVY["inflight"] >= HEAVY_CAP, "mem": memguard.snapshot().as_dict(),
-            "debug": {"sessions": _debug_session_count(), "cap": sandbox.MAX_DEBUG_SESSIONS}}
+            "debug": {"sessions": _debug_session_count(), "cap": sandbox.MAX_DEBUG_SESSIONS},
+            "debugTrace": list(_DEBUG_TRACE)}
 
 
 @app.get("/api/health")
@@ -661,19 +670,23 @@ def debug_start(request: DebugRequest, http_request: Request):
     # Debug cần nhiều RAM hơn chạy thường: máy chính chưa đủ RAM cho 1 phiên debug nữa thì coi là "bận" để nhờ máy phụ.
     # Mỗi máy free chỉ có 0,1 CPU nên càng nhiều phiên trên 1 máy càng chậm: ưu tiên máy phụ ÍT phiên debug nhất,
     # máy chính chỉ nhận khi không còn máy phụ nào.
-    if remote.enabled() and remote.DEBUG_ENABLED and remote.available(True, debug=True):
-        try:
-            status, data = remote.post(
-                "/api/debug/start", {"code": request.code, "input": request.input},
-                remote.START_TIMEOUT,
-            )
-            if status == 200 and isinstance(data, dict) and "sessionId" in data:
-                return remote.tag_session(data)
-            if status == 400 and isinstance(data, dict):  # ví dụ lỗi biên dịch: báo thẳng cho người dùng
-                raise HTTPException(status_code=400, detail=str(data.get("detail", "Lỗi debug.")))
-            # Các trường hợp khác (Docker tắt trên runner...): dự phòng chạy trực tiếp.
-        except remote.RemoteUnavailable:
-            pass
+    if remote.enabled() and remote.DEBUG_ENABLED:
+        if not remote.available(True, debug=True):
+            _trace("không có máy phụ nào nhận được: " + json.dumps(remote.status(), ensure_ascii=False)[:300])
+        else:
+            try:
+                status, data = remote.post(
+                    "/api/debug/start", {"code": request.code, "input": request.input},
+                    remote.START_TIMEOUT,
+                )
+                if status == 200 and isinstance(data, dict) and "sessionId" in data:
+                    _trace(f"đã gửi sang máy phụ {data['sessionId'][:3]}")
+                    return remote.tag_session(data)
+                if status == 400 and isinstance(data, dict):  # ví dụ lỗi biên dịch: báo thẳng cho người dùng
+                    raise HTTPException(status_code=400, detail=str(data.get("detail", "Lỗi debug.")))
+                _trace(f"máy phụ trả HTTP {status}: {str(data)[:160]}")  # rồi dự phòng chạy trực tiếp
+            except remote.RemoteUnavailable as exc:
+                _trace(f"máy phụ không dùng được: {exc}")
     owner = None if getattr(http_request.state, "trusted", False) else _client_key(http_request)
     if owner is not None:  # mỗi người giữ tối đa DEBUG_PER_OWNER phiên: vượt quá thì đóng phiên CŨ NHẤT (giải phóng RAM)
         previous = None
@@ -692,6 +705,7 @@ def debug_start(request: DebugRequest, http_request: Request):
         if busy is not None:
             return busy
         snapshot = start_debug(request.code, request.input)
+        _trace("chạy ngay trên máy chính")
         if owner is not None and isinstance(snapshot, dict) and snapshot.get("sessionId"):
             with _DEBUG_OWNER_LOCK:
                 if len(_DEBUG_OWNER) > 5000:
