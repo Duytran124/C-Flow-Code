@@ -299,3 +299,9 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 ## v44
 - Lỗi bất ngờ khi mở debug trả JSON rõ ràng (kèm tên lỗi) và ghi log, thay vì "Internal Server Error" trơn.
 - Runner trả HTTP 500 khi mở debug thì web chính thử runner khác.
+
+## v45
+- `/api/health` hiện thêm số phiên debug của máy chính (`load.debug`) và của từng máy phụ (`runners[].debug` = "đang dùng/giới hạn", `freeMb`) để dễ biết máy nào đầy.
+
+## v46
+- `/api/health` hiện `version` của máy chính và của từng máy phụ (`runners[].version`) để biết máy nào chưa cập nhật.
