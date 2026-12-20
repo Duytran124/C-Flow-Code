@@ -305,3 +305,6 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 
 ## v46
 - `/api/health` hiện `version` của máy chính và của từng máy phụ (`runners[].version`) để biết máy nào chưa cập nhật.
+
+## v47
+- Mở phiên debug mới: ưu tiên máy phụ có ÍT phiên debug nhất (trải đều), máy chính chỉ nhận khi không còn máy phụ nào. Mỗi máy free chỉ có 0,1 CPU nên ít phiên trên 1 máy thì mỗi phiên chạy nhanh hơn.
