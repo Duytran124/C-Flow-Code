@@ -37,12 +37,13 @@ TOKEN = os.environ.get("CPPFLOW_REMOTE_RUNNER_TOKEN", "").strip()
 DEBUG_ENABLED = os.environ.get("CPPFLOW_REMOTE_DEBUG", "1").strip() != "0"
 ALLOW_DIRECT = os.environ.get("CPPFLOW_REMOTE_ALLOW_DIRECT", "1").strip() != "0"
 
-HEALTH_TIMEOUT = 3
+HEALTH_TIMEOUT = 10             # máy phụ 0,1 CPU đang biên dịch có thể trả lời health chậm, đừng vội coi là hỏng
 RUN_TIMEOUT = 75
 START_TIMEOUT = 75
 STEP_TIMEOUT = 45
 HEALTH_INTERVAL_DOCKER = 8      # giây giữa các lần kiểm tra runner Docker
 HEALTH_INTERVAL_DIRECT = 20     # runner phụ: kiểm tra thưa hơn (việc kiểm tra cũng giữ cho nó không ngủ)
+FAILS_BEFORE_DOWN = 3          # số lần lỗi liên tiếp trước khi coi runner là hỏng
 RETRY_WITHIN_SECONDS = 5        # chỉ thử runner khác nếu lỗi kết nối xảy ra NHANH (tránh chờ gấp đôi)
 MAX_RESPONSE_BYTES = 2_000_000
 
@@ -67,6 +68,7 @@ class _Runner:
         self.cap = 8
         self.free_mb: float | None = None
         self.version = ""
+        self.fails = 0           # số lần lỗi liên tiếp (chỉ coi là hỏng khi lỗi nhiều lần liên tiếp)
         self.dbg_n = 0           # số phiên debug đang có trên runner (web chính cộng thêm ngay khi gửi đi, health sẽ chỉnh lại)
         self.dbg_cap = 99
         self.dbg = ""            # "số phiên debug/giới hạn" của runner, để dễ chẩn đoán
@@ -148,6 +150,7 @@ def _check(runner: _Runner) -> None:
             mem = load.get("mem") if isinstance(load.get("mem"), dict) else {}
             with _LOCK:
                 runner.ok, runner.kind = True, kind
+                runner.fails = 0
                 runner.heavy = int(load.get("heavy", 0) or 0)
                 runner.cap = max(1, int(load.get("cap", 8) or 8))
                 runner.free_mb = float(mem["freeMb"]) if mem.get("freeMb") is not None else None
@@ -162,7 +165,9 @@ def _check(runner: _Runner) -> None:
     except (RemoteUnavailable, ValueError, TypeError):
         pass
     with _LOCK:
-        runner.ok = False
+        runner.fails += 1
+        if runner.fails >= FAILS_BEFORE_DOWN or not runner.ok:
+            runner.ok = False
         runner.checked = time.monotonic()
 
 
@@ -244,7 +249,9 @@ def status() -> list[dict]:
 
 def _mark_down(runner: _Runner) -> None:
     with _LOCK:
-        runner.ok = False
+        runner.fails += 1
+        if runner.fails >= FAILS_BEFORE_DOWN:  # một lần chậm/lỗi lẻ tẻ thì chưa coi là hỏng (tránh "tắt nhầm" máy phụ đang bận)
+            runner.ok = False
         runner.checked = time.monotonic()
 
 
@@ -303,6 +310,8 @@ def post(path: str, payload: Any, timeout: float, runner: int | None = None) -> 
                 raise last
             continue
         _TL.last = item.index
+        with _LOCK:
+            item.fails = 0
         if path == "/api/debug/start" and status_code == 200:
             with _LOCK:
                 item.dbg_n += 1
