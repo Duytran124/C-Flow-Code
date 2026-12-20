@@ -189,6 +189,7 @@ def available(local_busy: bool | None = None) -> bool:
         return False
     _ensure_thread()
     busy = _LOCAL_BUSY() if local_busy is None else local_busy
+    _TL.force_busy = local_busy  # post() dùng đúng cách đánh giá "máy chính bận" này (vd: debug cần nhiều RAM hơn chạy thường)
     chosen = _candidates(busy)
     _TL.selected = chosen[0].index if chosen else None
     return bool(chosen)
@@ -241,7 +242,8 @@ def post(path: str, payload: Any, timeout: float, runner: int | None = None) -> 
         order = [RUNNERS[runner]] if 0 <= runner < len(RUNNERS) else []
     else:
         selected = getattr(_TL, "selected", None)
-        chosen = _candidates(_LOCAL_BUSY())
+        forced = getattr(_TL, "force_busy", None)
+        chosen = _candidates(_LOCAL_BUSY() if forced is None else forced)
         if selected is not None:  # ưu tiên đúng runner mà available() vừa chọn
             chosen.sort(key=lambda r: r.index != selected)
         order = chosen

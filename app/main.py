@@ -645,7 +645,9 @@ _DEBUG_OWNER_LOCK = threading.Lock()
 def debug_start(request: DebugRequest, http_request: Request):
     if _rate_limited(http_request):
         raise HTTPException(status_code=429, detail=RATE_LIMIT_MESSAGE)
-    if remote.enabled() and remote.DEBUG_ENABLED and remote.available():
+    # Debug cần nhiều RAM hơn chạy thường: máy chính chưa đủ RAM cho 1 phiên debug nữa thì coi là "bận" để nhờ máy phụ.
+    debug_busy_local = _local_busy() or not memguard.enough_for(MEM_NEED_DEBUG_MB)
+    if remote.enabled() and remote.DEBUG_ENABLED and remote.available(debug_busy_local):
         try:
             status, data = remote.post(
                 "/api/debug/start", {"code": request.code, "input": request.input},
