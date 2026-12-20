@@ -320,3 +320,6 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 ## v50
 - Mở debug gặp "máy đang đông" (HTTP 503) thì trình duyệt tự thử lại tối đa 4 lần (chờ 4/6/8/10 giây) và báo "Đang xếp hàng", thay vì bắt bấm lại.
 - tools/loaddebug.py mặc định mô phỏng đúng việc tự thử lại (thêm `--no-retry` để tắt).
+
+## v51
+- Mỗi bước debug nhẹ hơn: chỉ đọc tối đa 30 phần tử đầu của mỗi mảng/vector (Sân khấu chỉ vẽ 24 ô). Đo trên bài Dijkstra: 206 → 66 lệnh GDB mỗi bước, thời gian CPU mỗi bước giảm hơn một nửa (22 → 9 ms trên máy tui).
