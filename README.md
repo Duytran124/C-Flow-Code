@@ -308,3 +308,7 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 
 ## v47
 - Mở phiên debug mới: ưu tiên máy phụ có ÍT phiên debug nhất (trải đều), máy chính chỉ nhận khi không còn máy phụ nào. Mỗi máy free chỉ có 0,1 CPU nên ít phiên trên 1 máy thì mỗi phiên chạy nhanh hơn.
+
+## v48
+- `/api/health` → `load.debugTrace`: 10 lần mở debug gần nhất chạy ở đâu và vì sao (để chẩn đoán khi không sang máy phụ).
+- Sửa lỗi nhiều người bấm debug cùng lúc làm 1 máy vượt giới hạn số phiên (giờ giữ chỗ trước khi tạo phiên).
