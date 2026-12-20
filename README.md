@@ -285,3 +285,6 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 ## v40
 - Ô Input trong Debug tô màu theo cin: xanh = đã đọc, vàng = sắp đọc ở dòng đang dừng (tính từ các bước đã ghi nên tiến/lùi/tua đều đúng).
 - Không còn giới hạn số phiên debug mỗi người (mặc định `CPPFLOW_DEBUG_PER_OWNER=0` = không giới hạn). Phiên bỏ không dùng 5 phút (`CPPFLOW_DEBUG_IDLE_SECONDS`) vẫn tự đóng để nhả RAM.
+
+## v41
+- Sửa lỗi "phiên debug thứ 3 báo lỗi dù có máy phụ": khi mở debug, máy chính tính "bận" theo ngưỡng RAM của DEBUG (260 MB) chứ không phải của chạy thường (230 MB), nên hết chỗ cho debug là tự nhờ máy phụ thay vì từ chối.
