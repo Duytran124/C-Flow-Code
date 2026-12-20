@@ -13,7 +13,7 @@ import json, statistics, sys, threading, time, urllib.request, urllib.error
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000").rstrip("/")
 N = int(sys.argv[2]) if len(sys.argv) > 2 else 10
 STEPS = int(sys.argv[3]) if len(sys.argv) > 3 else 8
-RETRY = "--no-retry" not in sys.argv  # mặc định mô phỏng đúng trình duyệt (tự thử lại tối đa 4 lần)
+RETRY = "--no-retry" not in sys.argv  # mặc định mô phỏng đúng trình duyệt (tự thử lại tối đa 8 lần)
 
 CODE = r'''#include <iostream>
 #include <vector>
@@ -54,11 +54,11 @@ def person(i, go):
     go.wait()
     r = {"i": i, "start": None, "steps": [], "where": "?", "error": ""}
     t_begin = time.time()
-    for attempt in range(5 if RETRY else 1):  # giống trình duyệt: bận (503) thì chờ vài giây rồi thử lại
+    for attempt in range(9 if RETRY else 1):  # giống trình duyệt: bận (503) thì chờ vài giây rồi thử lại
         status, data, dt = call("/api/debug/start", {"code": CODE, "input": INPUT})
-        if status != 503 or attempt >= 4 or not RETRY:
+        if status != 503 or attempt >= 8 or not RETRY:
             break
-        time.sleep(4 + attempt * 2)
+        time.sleep(min(10, 4 + attempt * 2))
     r["start"] = time.time() - t_begin
     r["tries"] = attempt + 1
     sid = data.get("sessionId") if isinstance(data, dict) else None
