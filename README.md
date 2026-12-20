@@ -330,3 +330,6 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 
 ## v53
 - Sửa lỗi máy phụ bị "khóa" tới 20 giây sau khi báo bận một lần: trước đó mỗi máy phụ trả "bận" (đang nhận đủ yêu cầu mở debug cùng lúc) thì web chính coi nó đầy tới lần health kế tiếp, nên các lần tự thử lại đều bị đẩy về máy chính. Giờ chỉ tạm nghỉ 3 giây (`BUSY_COOLDOWN`). Health máy phụ kiểm tra mỗi 10 giây (trước 20).
+
+## v54
+- Mở debug gặp "máy đang đông" thì trình duyệt tự thử lại tối đa 8 lần (chờ 4/6/8/10/10/10/10/10 giây, tổng khoảng 68 giây) thay vì 4 lần (khoảng 28 giây). `tools/loaddebug.py` cũng vậy.
