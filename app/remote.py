@@ -66,6 +66,8 @@ class _Runner:
         self.inflight = 0        # số việc web chính đang gửi tới runner này (đếm tức thời)
         self.cap = 8
         self.free_mb: float | None = None
+        self.version = ""
+        self.dbg = ""            # "số phiên debug/giới hạn" của runner, để dễ chẩn đoán
         self.checked = 0.0
 
     def load(self) -> int:
@@ -81,7 +83,8 @@ class _Runner:
         return self.kind == "docker" or (self.kind == "direct" and ALLOW_DIRECT)
 
     def info(self) -> dict:
-        return {"index": self.index, "kind": self.kind or "?", "ok": self.ok, "heavy": self.heavy, "cap": self.cap}
+        return {"index": self.index, "kind": self.kind or "?", "ok": self.ok, "heavy": self.heavy, "cap": self.cap, "debug": self.dbg or "?", "version": self.version or "?",
+                "freeMb": None if self.free_mb is None else int(self.free_mb)}
 
 
 RUNNERS: list[_Runner] = [_Runner(i, u) for i, u in enumerate(URLS)]
@@ -146,6 +149,9 @@ def _check(runner: _Runner) -> None:
                 runner.heavy = int(load.get("heavy", 0) or 0)
                 runner.cap = max(1, int(load.get("cap", 8) or 8))
                 runner.free_mb = float(mem["freeMb"]) if mem.get("freeMb") is not None else None
+                dbg = load.get("debug") if isinstance(load.get("debug"), dict) else None
+                runner.version = str(data.get("version", "cũ (<v46)"))
+                runner.dbg = f"{dbg.get('sessions')}/{dbg.get('cap')}" if dbg else "?"
                 runner.checked = time.monotonic()
             return
     except (RemoteUnavailable, ValueError, TypeError):

@@ -23,6 +23,7 @@ from app.debugger import (
     DebuggerError,
     DebuggerBusy,
     sessions_full as _debug_sessions_full,
+    session_count as _debug_session_count,
     DockerUnavailable as DebugDockerUnavailable,
     start_debug,
     step_debug,
@@ -134,6 +135,9 @@ def _busy_response(path: str, message: str):
     else:
         body = {"status": "error", "kind": "busy", "message": message}
     return JSONResponse(body, headers=headers)
+
+
+APP_VERSION = "v46"  # hiện ở /api/health để biết máy nào đang chạy bản nào
 
 
 def _log_error(where: str, exc: BaseException) -> None:
@@ -343,20 +347,22 @@ def index(request: Request):
 
 def _load() -> dict:
     return {"heavy": _HEAVY["inflight"], "cap": HEAVY_CAP, "rejected": _HEAVY["rejected"],
-            "busy": _HEAVY["inflight"] >= HEAVY_CAP, "mem": memguard.snapshot().as_dict()}
+            "busy": _HEAVY["inflight"] >= HEAVY_CAP, "mem": memguard.snapshot().as_dict(),
+            "debug": {"sessions": _debug_session_count(), "cap": sandbox.MAX_DEBUG_SESSIONS}}
 
 
 @app.get("/api/health")
 def health():
     if remote.enabled() and remote.docker_available():
         return {
-            "ok": True, "service": "cpp-flow", "runner": "docker", "remote": True,
+            "ok": True, "service": "cpp-flow", "version": APP_VERSION, "runner": "docker", "remote": True,
             "ready": True, "debugger": "gdb-docker", "load": _load(), "runners": remote.status(),
         }
     info = sandbox.describe()
     return {
         "ok": True,
         "service": "cpp-flow",
+        "version": APP_VERSION,
         "runner": info["mode"],
         "remote": False,
         "remoteConfigured": remote.enabled(),
