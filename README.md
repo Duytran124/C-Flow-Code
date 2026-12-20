@@ -312,3 +312,7 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 ## v48
 - `/api/health` → `load.debugTrace`: 10 lần mở debug gần nhất chạy ở đâu và vì sao (để chẩn đoán khi không sang máy phụ).
 - Sửa lỗi nhiều người bấm debug cùng lúc làm 1 máy vượt giới hạn số phiên (giờ giữ chỗ trước khi tạo phiên).
+
+## v49
+- Máy phụ chỉ bị coi là hỏng sau 3 lần lỗi liên tiếp (trước đây 1 lần chậm là bị loại ngay) và health chờ 10 giây thay vì 3. Khi có nhiều người cùng debug, máy phụ 0,1 CPU trả lời chậm nên hay bị "tắt nhầm", làm web chính tưởng không còn máy phụ nào.
+- Thêm tools/loaddebug.py để mô phỏng N người cùng debug.
