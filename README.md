@@ -295,3 +295,7 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 ## v43
 - Chương trình debug chạy xong thì server nhả gdb ngay (các bước đã lưu ở trình duyệt nên vẫn tua/lùi được).
 - Thời gian chờ phiên bỏ không mặc định 150 giây (trước là 300). Đổi bằng `CPPFLOW_DEBUG_IDLE_SECONDS`.
+
+## v44
+- Lỗi bất ngờ khi mở debug trả JSON rõ ràng (kèm tên lỗi) và ghi log, thay vì "Internal Server Error" trơn.
+- Runner trả HTTP 500 khi mở debug thì web chính thử runner khác.
