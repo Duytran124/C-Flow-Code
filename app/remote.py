@@ -275,6 +275,9 @@ def post(path: str, payload: Any, timeout: float, runner: int | None = None) -> 
             if runner is not None:
                 return busy_reply
             continue
+        if status_code == 500 and runner is None:  # runner gặp lỗi bất ngờ: thử runner khác, không đánh dấu hỏng
+            last = RemoteUnavailable("runner trả lỗi 500")
+            continue
         if status_code in (401, 403, 502, 503, 504):
             if status_code in (401, 403):
                 _log("runner từ chối mật khẩu (HTTP %d): kiểm tra CPPFLOW_REMOTE_RUNNER_TOKEN" % status_code)

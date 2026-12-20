@@ -21,6 +21,8 @@ from app.crash import run_crash
 from app import forum, stats
 from app.debugger import (
     DebuggerError,
+    DebuggerBusy,
+    sessions_full as _debug_sessions_full,
     DockerUnavailable as DebugDockerUnavailable,
     start_debug,
     step_debug,
@@ -132,6 +134,11 @@ def _busy_response(path: str, message: str):
     else:
         body = {"status": "error", "kind": "busy", "message": message}
     return JSONResponse(body, headers=headers)
+
+
+def _log_error(where: str, exc: BaseException) -> None:
+    import traceback
+    print(f"[cppflow] lỗi ở {where}: {type(exc).__name__}: {exc}\n{traceback.format_exc()}", flush=True)
 
 
 def _local_busy() -> bool:
@@ -646,7 +653,7 @@ def debug_start(request: DebugRequest, http_request: Request):
     if _rate_limited(http_request):
         raise HTTPException(status_code=429, detail=RATE_LIMIT_MESSAGE)
     # Debug cần nhiều RAM hơn chạy thường: máy chính chưa đủ RAM cho 1 phiên debug nữa thì coi là "bận" để nhờ máy phụ.
-    debug_busy_local = _local_busy() or not memguard.enough_for(MEM_NEED_DEBUG_MB)
+    debug_busy_local = _local_busy() or not memguard.enough_for(MEM_NEED_DEBUG_MB) or _debug_sessions_full()
     if remote.enabled() and remote.DEBUG_ENABLED and remote.available(debug_busy_local):
         try:
             status, data = remote.post(
@@ -686,8 +693,15 @@ def debug_start(request: DebugRequest, http_request: Request):
         return snapshot
     except DebugDockerUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except DebuggerBusy as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "10"}) from exc
     except DebuggerError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:  # lỗi bất ngờ: trả JSON rõ ràng thay vì "Internal Server Error" trơn, và ghi log để tra
+        _log_error("debug/start", exc)
+        raise HTTPException(status_code=500, detail=f"Máy chủ gặp lỗi khi mở debug ({type(exc).__name__}). Thử lại sau ít giây nhé.") from exc
 
 
 @app.post("/api/debug/{session_id}/step")
