@@ -2130,6 +2130,7 @@ function replayRefresh() {
   $("rp-record").hidden = replay.viewOnly;
   $("rp-record").disabled = !replay.recording && (!debugSessionId || debugFinished);
   $("rp-record").textContent = replay.recording ? "■ Dừng ghi" : "⏩ Ghi cả chương trình";
+  if (typeof refreshInputTrack === "function") refreshInputTrack();
 }
 
 function replayGo(index) {
@@ -2967,3 +2968,82 @@ async function forumSendComment(postId, nameInput, textInput, line, button) {
   new MutationObserver(fix).observe(document.body, {attributes: true, attributeFilter: ["class", "data-view"]});
   setInterval(fix, 1500);
 })();
+
+// ---------------------------------------------------------------
+// Tô màu Input theo tiến độ cin: xanh = đã đọc, vàng = sắp đọc ở dòng đang dừng.
+// Tính từ danh sách bước đã ghi (replay.frames) nên tiến/lùi/tua đều đúng.
+// ---------------------------------------------------------------
+var inputTrack = {code: null, frames: null, reads: [], prog: [0]};
+
+function inputReadsOf(text) {
+  // Trả về danh sách thao tác đọc của 1 dòng code: số = đọc n token, "line" = getline.
+  const t = String(text || "").replace(/\/\/.*$/, "");
+  const ops = [];
+  if (/\bcin\b|\bgetline\b|\bscanf\b|\bgetchar\b/.test(t)) {
+    const gl = (t.match(/\bgetline\s*\(/g) || []).length;
+    for (let i = 0; i < gl; i++) ops.push("line");
+    let n = 0;
+    const m = t.match(/\bcin\b[^;]*/g) || [];
+    m.forEach((seg) => { n += (seg.match(/>>/g) || []).length; });
+    if (n) ops.push(n);
+    const sc = t.match(/\bscanf\s*\(\s*"([^"]*)"/);
+    if (sc) ops.push((sc[1].match(/%[^%\s]/g) || []).length);
+    if (/\bgetchar\s*\(/.test(t)) ops.push(1);
+  }
+  return ops;
+}
+
+function inputProgressAt(k, tokens) {
+  const lines = (replay.code || "").split("\n");
+  if (inputTrack.code !== replay.code || inputTrack.frames !== replay.frames) { inputTrack.code = replay.code; inputTrack.frames = replay.frames; inputTrack.reads = lines.map(inputReadsOf); inputTrack.prog = [0]; }
+  const apply = (pos, ops) => {
+    ops.forEach((op) => {
+      if (pos >= tokens.length) return;
+      if (op === "line") { const ln = tokens[pos].line; while (pos < tokens.length && tokens[pos].line === ln) pos++; }
+      else pos = Math.min(tokens.length, pos + op);
+    });
+    return pos;
+  };
+  const prog = inputTrack.prog;
+  for (let j = prog.length - 1; j < k; j++) {
+    const f = replay.frames[j];
+    prog[j + 1] = apply(prog[j], inputTrack.reads[(f.line || 1) - 1] || []);
+  }
+  const cur = replay.frames[k];
+  const next = cur ? apply(prog[k], inputTrack.reads[(cur.line || 1) - 1] || []) : prog[k];
+  return {done: prog[k], next};
+}
+
+function refreshInputTrack() {
+  const hl = $("debug-stdin-hl"), box = $("debug-stdin"), legend = $("stdin-legend");
+  if (!hl || !box) return;
+  const text = box.value;
+  const n = replay.frames.length;
+  const esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  if (!n || replay.idx < 0 || text !== replay.input) { hl.innerHTML = ""; legend.hidden = true; return; }
+  const lines = text.split("\n");
+  const tokens = [];
+  lines.forEach((ln, li) => { const re = /\S+/g; let m; while ((m = re.exec(ln))) tokens.push({line: li, a: m.index, b: m.index + m[0].length}); });
+  const {done, next} = inputProgressAt(replay.idx, tokens);
+  legend.hidden = false;
+  const html = lines.map((ln, li) => {
+    const mine = tokens.map((t, i) => ({t, i})).filter((x) => x.t.line === li);
+    let out = "", at = 0, hot = false;
+    mine.forEach(({t, i}) => {
+      out += esc(ln.slice(at, t.a));
+      const cls = i < done ? "tk-done" : (i < next ? "tk-next" : "");
+      if (i >= done && i < next) hot = true;
+      out += cls ? `<span class="${cls}">${esc(ln.slice(t.a, t.b))}</span>` : esc(ln.slice(t.a, t.b));
+      at = t.b;
+    });
+    out += esc(ln.slice(at));
+    return `<span class="sl${hot ? " cur" : ""}">${out || " "}</span>`;
+  }).join("");
+  hl.innerHTML = html;
+  hl.scrollTop = box.scrollTop; hl.scrollLeft = box.scrollLeft;
+  const cur = hl.querySelector(".sl.cur");
+  if (cur && cur.offsetTop + cur.offsetHeight > box.scrollTop + box.clientHeight || (cur && cur.offsetTop < box.scrollTop)) box.scrollTop = Math.max(0, cur.offsetTop - 20);
+  hl.scrollTop = box.scrollTop;
+}
+$("debug-stdin").addEventListener("scroll", () => { const hl = $("debug-stdin-hl"); hl.scrollTop = $("debug-stdin").scrollTop; hl.scrollLeft = $("debug-stdin").scrollLeft; });
+$("debug-stdin").addEventListener("input", refreshInputTrack);

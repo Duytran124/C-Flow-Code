@@ -599,3 +599,16 @@ body.anim-off .stg-pop, body.anim-off .stg-grow, body.anim-off .stg-new, body.an
 
 /* v38: bỏ khung Biến hiện tại + Mảng & vector (Sân khấu đã thay) */
 .panel-gone{display:none !important}
+
+/* v40: tô màu input theo tiến độ cin */
+.stdin-wrap { position: relative; background: var(--bg); }
+.stdin-wrap .input-editor { position: relative; z-index: 1; background: transparent; white-space: pre; overflow: auto; height: 110px; padding: 10px 14px; line-height: 1.7; font: 14px/1.7 var(--mono); }
+.stdin-hl { position: absolute; inset: 0; margin: 0; padding: 10px 14px; border: 0; overflow: hidden; pointer-events: none; color: transparent; white-space: pre; font: 14px/1.7 var(--mono); z-index: 0; }
+.stdin-hl .sl { display: block; min-height: 1.7em; }
+.stdin-hl .sl.cur { background: rgba(255, 213, 79, .08); box-shadow: inset 3px 0 0 #ffd54f; }
+.stdin-hl .tk-done { background: rgba(78, 201, 100, .22); border-radius: 2px; }
+.stdin-hl .tk-next { background: rgba(255, 213, 79, .28); outline: 1px solid rgba(255, 213, 79, .8); border-radius: 2px; }
+.stdin-legend { display: flex; gap: 14px; padding: 4px 14px 8px; font-size: 11px; color: #858585; }
+.stdin-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; }
+.stdin-legend .lg-done::before { background: rgba(78, 201, 100, .5); }
+.stdin-legend .lg-next::before { background: rgba(255, 213, 79, .8); }
