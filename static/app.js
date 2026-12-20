@@ -1201,9 +1201,9 @@ $("debug-start").addEventListener("click", async () => {
         data = await debugApi("/api/debug/start", {code, input: $("stdin").value});
         break;
       } catch (error) {
-        if (!error.busy || attempt >= 4) throw error;
-        const wait = 4 + attempt * 2;
-        setDebugStatus(`Máy chủ đang đông, tự thử lại sau ${wait}s (lần ${attempt + 1}/4)… bạn không cần bấm lại.`, "Đang xếp hàng", "neutral");
+        if (!error.busy || attempt >= 8) throw error;
+        const wait = Math.min(10, 4 + attempt * 2);
+        setDebugStatus(`Máy chủ đang đông, tự thử lại sau ${wait}s (lần ${attempt + 1}/8)… bạn không cần bấm lại.`, "Đang xếp hàng", "neutral");
         await new Promise((r) => setTimeout(r, wait * 1000));
       }
     }
