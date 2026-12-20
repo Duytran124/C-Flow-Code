@@ -29,6 +29,9 @@ USER_SOURCE_NAME = "main.cpp"
 # Giới hạn tài nguyên cho tiến trình GDB (và chương trình được debug) ở chế độ chạy trực tiếp.
 GDB_CPU_SECONDS = 300
 GDB_MEM_MB = 1536
+# RLIMIT_NPROC tính theo TỪNG TÀI KHOẢN hệ điều hành (mọi phiên debug + biên dịch cộng chung), không phải theo từng phiên.
+# Đặt 128 thì chỉ vài phiên cùng lúc đã hết ("fork: Resource temporarily unavailable"), nên nới ra.
+PROC_LIMIT = int(os.environ.get("CPPFLOW_GDB_NPROC", "1024"))
 COMPILE_MEM_MB = 2048
 
 # Thư viện nhỏ nạp vào chương trình khi debug để stdout không bị đệm (buffer),
@@ -776,7 +779,7 @@ class DebugSession:
                 self._compile_direct(work)
                 gdb_cmd = sandbox.limited(
                     ["gdb", "--quiet", "--nx", "--interpreter=mi2", f"{wd}/main"],
-                    cpu=GDB_CPU_SECONDS, mem_mb=GDB_MEM_MB, fsize_mb=2, nproc=128,
+                    cpu=GDB_CPU_SECONDS, mem_mb=GDB_MEM_MB, fsize_mb=2, nproc=PROC_LIMIT,
                 )
                 self._proc = subprocess.Popen(
                     gdb_cmd, cwd=self._temp_dir, env=sandbox.clean_env(self._temp_dir),
@@ -884,6 +887,9 @@ class DebugSession:
                 if "ptrace" in result.lower() or "operation not permitted" in result.lower():
                     hint = (" (Máy chủ này không cho phép debug bằng GDB. "
                             "Bạn vẫn có thể dùng nút Chạy C++.)")
+                if "resource temporarily unavailable" in result.lower():
+                    # Máy hết chỗ tạo tiến trình: lỗi tạm của MÁY, không phải của code người dùng -> báo "bận" để thử lại/đổi máy.
+                    raise DebuggerBusy("Máy chủ đang quá tải, hãy thử lại sau ít giây.")
                 raise DebuggerError(
                     "GDB không thể bắt đầu chương trình: " + result[-1000:] + hint
                 )
@@ -925,7 +931,7 @@ class DebugSession:
                         ["g++", *flags, "main.cpp", "-o", "main"],
                         cwd=work, timeout=COMPILE_TIMEOUT_SECONDS,
                         cpu=COMPILE_TIMEOUT_SECONDS, mem_mb=COMPILE_MEM_MB,
-                        stdout_path=work / "compile.txt",
+                        stdout_path=work / "compile.txt", nproc=PROC_LIMIT,
                     )
                     output = sandbox.read_text(work / "compile.txt", 20_000)
                     if timed_out:
