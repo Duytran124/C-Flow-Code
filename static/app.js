@@ -1104,9 +1104,11 @@ async function debugApi(path, body = {}) {
   }
 
   if (!response.ok) {
-    throw new Error(
-      data.detail || data.error || `API lỗi (${response.status})`
+    const error = new Error(
+      data.detail || data.message || data.error || `API lỗi (${response.status})`
     );
+    error.busy = response.status === 503 || data.kind === "busy";
+    throw error;
   }
 
   return data;
@@ -1192,7 +1194,19 @@ $("debug-start").addEventListener("click", async () => {
   $("debug-stack").textContent = "Đang chờ call stack…";
   $("debug-output").textContent = "(chưa có output)";
   try {
-    const data = await debugApi("/api/debug/start", {code, input: $("stdin").value});
+    // Máy đang đông (HTTP 503): tự thử lại vài lần thay vì bắt người dùng bấm lại.
+    let data;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        data = await debugApi("/api/debug/start", {code, input: $("stdin").value});
+        break;
+      } catch (error) {
+        if (!error.busy || attempt >= 4) throw error;
+        const wait = 4 + attempt * 2;
+        setDebugStatus(`Máy chủ đang đông, tự thử lại sau ${wait}s (lần ${attempt + 1}/4)… bạn không cần bấm lại.`, "Đang xếp hàng", "neutral");
+        await new Promise((r) => setTimeout(r, wait * 1000));
+      }
+    }
     debugSessionId = data.sessionId;
     renderDebugState(data);
   } catch (error) {
