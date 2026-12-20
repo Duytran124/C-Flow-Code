@@ -323,3 +323,7 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 
 ## v51
 - Mỗi bước debug nhẹ hơn: chỉ đọc tối đa 30 phần tử đầu của mỗi mảng/vector (Sân khấu chỉ vẽ 24 ô). Đo trên bài Dijkstra: 206 → 66 lệnh GDB mỗi bước, thời gian CPU mỗi bước giảm hơn một nửa (22 → 9 ms trên máy tui).
+
+## v52
+- Sửa lỗi `fork/vfork: Resource temporarily unavailable` khi nhiều phiên debug cùng chạy: giới hạn số tiến trình (nproc) của GDB và biên dịch là 128 nhưng hệ điều hành tính chung cho MỌI phiên cùng tài khoản. Nới thành 1024 (đổi bằng `CPPFLOW_GDB_NPROC`).
+- Lỗi "hết chỗ tạo tiến trình" giờ báo "bận" (503) để trình duyệt tự thử lại / đổi máy, thay vì báo lỗi debug.
