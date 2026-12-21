@@ -282,7 +282,6 @@ $("code").addEventListener("keydown", (event) => {
   }
   function setCaret(pos) { editor.setSelectionRange(pos, pos); }
 
-  const CONTROL = /^(?:\}\s*)?(?:else\s+if|if|for|while)\s*\(.*\)$|^(?:\}\s*)?else$|^do$/;
   function lineInfo(value, pos) {
     const lineStart = value.lastIndexOf("\n", pos - 1) + 1;
     const prefix = value.slice(lineStart, pos);
@@ -300,18 +299,11 @@ $("code").addEventListener("keydown", (event) => {
       setCaret(start + inner.length);
       return;
     }
+    // Chỉ thụt thêm sau dấu { (và case/default). Sau for/if/while/else KHÔNG thụt: dòng kế là "{" của kiểu viết xuống dòng.
     let extra = "";
-    let base = indent;
     if (last === "{") extra = INDENT;
-    else if (CONTROL.test(trimmed)) extra = INDENT;                       // if/for/while/else không có { }
     else if (/^(?:case\b.*|default)\s*:$/.test(trimmed)) extra = INDENT;
-    else if (trimmed.endsWith(";") && lineStart > 0) {
-      // Câu lệnh duy nhất của if/for/while không ngoặc: xong thì lùi về mức của dòng điều khiển.
-      const prevStart = value.lastIndexOf("\n", lineStart - 2) + 1;
-      const prevLine = value.slice(prevStart, lineStart - 1);
-      const prevIndent = /^[ \t]*/.exec(prevLine)[0];
-      if (CONTROL.test(prevLine.trim()) && indent === prevIndent + INDENT) base = prevIndent;
-    }
+    const base = indent;
     insert("\n" + base + extra);
   }
 
