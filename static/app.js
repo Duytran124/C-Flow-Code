@@ -256,6 +256,137 @@ $("code").addEventListener("keydown", (event) => {
   editor.dispatchEvent(new Event("input", {bubbles: true}));
 });
 
+// ---------------------------------------------------------------
+// Soạn code kiểu Code::Blocks: tự thụt đầu dòng khi xuống dòng, tự đóng ( [ { " ', gõ ký tự đóng thì nhảy qua,
+// Backspace xóa cả cặp rỗng, "}" tự lùi đầu dòng, bôi đen rồi gõ ( { [ " ' sẽ bao quanh đoạn đã chọn.
+// Dùng sự kiện beforeinput nên chạy cả trên điện thoại; bỏ qua khi đang gõ bằng bộ gõ (Telex/VNI...).
+// ---------------------------------------------------------------
+(function setupSmartEditor() {
+  const editor = $("code");
+  if (!editor) return;
+  const INDENT = "    ";
+  const PAIRS = {"(": ")", "[": "]", "{": "}", '"': '"', "'": "'"};
+  const CLOSERS = new Set([")", "]", "}", '"', "'"]);
+  const isWord = (ch) => !!ch && /[A-Za-z0-9_]/.test(ch);
+  let busy = false;
+
+  // Chèn văn bản tại vị trí con trỏ (thay phần đang chọn), giữ được Ctrl+Z.
+  function insert(text) {
+    busy = true;
+    try {
+      if (!document.execCommand || !document.execCommand("insertText", false, text)) {
+        editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, "end");
+        editor.dispatchEvent(new Event("input", {bubbles: true}));
+      }
+    } finally { busy = false; }
+  }
+  function setCaret(pos) { editor.setSelectionRange(pos, pos); }
+
+  const CONTROL = /^(?:\}\s*)?(?:else\s+if|if|for|while)\s*\(.*\)$|^(?:\}\s*)?else$|^do$/;
+  function lineInfo(value, pos) {
+    const lineStart = value.lastIndexOf("\n", pos - 1) + 1;
+    const prefix = value.slice(lineStart, pos);
+    return {lineStart, prefix, indent: /^[ \t]*/.exec(prefix)[0]};
+  }
+
+  function onEnter(value, start, end) {
+    const {lineStart, prefix, indent} = lineInfo(value, start);
+    const trimmed = prefix.trim();
+    const last = prefix.trimEnd().slice(-1);
+    const next = value[end];
+    if (last === "{" && next === "}") {
+      const inner = "\n" + indent + INDENT;
+      insert(inner + "\n" + indent);
+      setCaret(start + inner.length);
+      return;
+    }
+    let extra = "";
+    let base = indent;
+    if (last === "{") extra = INDENT;
+    else if (CONTROL.test(trimmed)) extra = INDENT;                       // if/for/while/else không có { }
+    else if (/^(?:case\b.*|default)\s*:$/.test(trimmed)) extra = INDENT;
+    else if (trimmed.endsWith(";") && lineStart > 0) {
+      // Câu lệnh duy nhất của if/for/while không ngoặc: xong thì lùi về mức của dòng điều khiển.
+      const prevStart = value.lastIndexOf("\n", lineStart - 2) + 1;
+      const prevLine = value.slice(prevStart, lineStart - 1);
+      const prevIndent = /^[ \t]*/.exec(prevLine)[0];
+      if (CONTROL.test(prevLine.trim()) && indent === prevIndent + INDENT) base = prevIndent;
+    }
+    insert("\n" + base + extra);
+  }
+
+  editor.addEventListener("beforeinput", (event) => {
+    if (busy || event.isComposing) return;
+    const value = editor.value;
+    const start = editor.selectionStart, end = editor.selectionEnd;
+    const type = event.inputType;
+
+    if (type === "insertLineBreak" || (type === "insertParagraph")) {
+      event.preventDefault();
+      onEnter(value, start, end);
+      return;
+    }
+
+    if (type === "deleteContentBackward" && start === end && start > 0) {
+      const open = value[start - 1], close = value[start];
+      if (PAIRS[open] && PAIRS[open] === close) {       // xóa cả cặp rỗng ví dụ () {} ""
+        event.preventDefault();
+        editor.setSelectionRange(start - 1, start + 1);
+        busy = true;
+        try { if (!document.execCommand("delete")) { editor.setRangeText("", start - 1, start + 1, "end"); editor.dispatchEvent(new Event("input", {bubbles: true})); } }
+        finally { busy = false; }
+      }
+      return;
+    }
+
+    if (type !== "insertText" || !event.data || event.data.length !== 1) return;
+    const ch = event.data;
+    const prev = value[start - 1], next = value[end];
+
+    // Bôi đen rồi gõ ( [ { " ' -> bao quanh đoạn chọn
+    if (start !== end && PAIRS[ch]) {
+      event.preventDefault();
+      const chosen = value.slice(start, end);
+      insert(ch + chosen + PAIRS[ch]);
+      editor.setSelectionRange(start + 1, start + 1 + chosen.length);
+      return;
+    }
+    if (start !== end) return;
+
+    // Gõ ký tự đóng mà ngay sau con trỏ đã là ký tự đó -> nhảy qua
+    if (CLOSERS.has(ch) && next === ch && !(ch === "'" && isWord(prev)) ) {
+      event.preventDefault();
+      setCaret(start + 1);
+      return;
+    }
+
+    // "}" ở đầu dòng (chỉ có khoảng trắng phía trước) -> lùi 1 cấp
+    if (ch === "}") {
+      const {prefix} = lineInfo(value, start);
+      if (prefix.length && /^[ \t]+$/.test(prefix)) {
+        event.preventDefault();
+        const cut = prefix.endsWith(INDENT) ? INDENT.length : (prefix.endsWith("\t") ? 1 : prefix.length);
+        // Dòng kế tiếp chỉ có "}" (là dấu } đã tự đóng lúc gõ "{" rồi Enter): dùng lại nó, đừng sinh thêm dấu } thứ hai.
+        const dup = /^[ \t]*\n[ \t]*\}/.exec(value.slice(end));
+        editor.setSelectionRange(start - cut, dup ? end + dup[0].length : start);
+        insert("}");
+        return;
+      }
+      return;
+    }
+
+    // Tự đóng cặp
+    if (PAIRS[ch]) {
+      if (ch === '"' || ch === "'") {
+        if (isWord(prev) || isWord(next)) return;     // vd: don't, 1'000, "abc"def
+      } else if (isWord(next)) return;                 // trước chữ/số thì không đóng
+      event.preventDefault();
+      insert(ch + PAIRS[ch]);
+      setCaret(start + 1);
+    }
+  });
+})();
+
 // Ô chọn "Mẫu code": nạp ví dụ Mặc định / Đồ thị / Cây (hiện vẫn là code C++ thông thường).
 $("example-select").addEventListener("change", () => {
   currentMode = $("example-select").value;
@@ -462,6 +593,7 @@ setInterval(checkHealth, 15000);
 
 // GDB source-level debugger. Normal /api/run remains separate and unchanged.
 let debugSessionId = null;
+let debugDirect = null; // {url, sessionId, proxyId, used}: gọi thẳng máy phụ cho bước/dừng (nếu server bật và CORS cho phép)
 let debugTimer = null;
 let debugBusy = false;
 let debugFinished = false;
@@ -1084,12 +1216,26 @@ function renderDebugState(data) {
 }
 
 
+async function debugFetch(path, body) {
+  // Bước/dừng của phiên chạy trên máy phụ: gọi thẳng máy phụ để máy chính khỏi phải chuyển tiếp từng bước.
+  const m = debugDirect && /^\/api\/debug\/([^/]+)\/(step|stop)$/.exec(path);
+  if (m && m[1] === debugDirect.proxyId) {
+    const init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+    try {
+      const response = await fetch(`${debugDirect.url}/api/debug/${debugDirect.sessionId}/${m[2]}`, init);
+      debugDirect.used = true;
+      return response;
+    } catch (error) {
+      // Lỗi mạng/CORS ở lần đầu (yêu cầu chưa tới nơi): tắt đường thẳng, dùng đường qua máy chính như cũ.
+      if (debugDirect.used) throw error;
+      debugDirect = null;
+    }
+  }
+  return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
 async function debugApi(path, body = {}) {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
+  const response = await debugFetch(path, body);
 
   const text = await response.text();
   let data;
@@ -1208,6 +1354,7 @@ $("debug-start").addEventListener("click", async () => {
       }
     }
     debugSessionId = data.sessionId;
+    debugDirect = data.direct && data.direct.url ? {url: data.direct.url, sessionId: data.direct.sessionId, proxyId: data.sessionId, used: false} : null;
     renderDebugState(data);
   } catch (error) {
     // Lỗi biên dịch / không bắt đầu được: về lại ô soạn code để người dùng sửa, lý do hiện ở thanh trạng thái.
