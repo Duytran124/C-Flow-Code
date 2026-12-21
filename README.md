@@ -342,6 +342,9 @@ Mặc định mọi bước debug đi trình duyệt → máy chính → máy ph
 - Nếu trình duyệt không gọi thẳng được (CORS, mạng...), lần đầu thất bại sẽ tự quay về đường qua máy chính.
 
 ## v56 — Soạn code kiểu Code::Blocks
-- Enter: giữ thụt đầu dòng; sau `{` thụt thêm 4 khoảng; Enter giữa `{|}` tách thành 3 dòng; sau `if/for/while/else` không ngoặc cũng thụt, và lùi lại sau câu lệnh duy nhất; sau `case x:`.
+- Enter: giữ thụt đầu dòng; sau `{` thụt thêm 4 khoảng; Enter giữa `{|}` tách thành 3 dòng; sau `case x:` cũng thụt. Sau `for/if/while/else` thì KHÔNG thụt sẵn (hợp kiểu viết `{` xuống dòng riêng).
 - Tự đóng `(` `[` `{` `"` `'`; gõ ký tự đóng thì nhảy qua; Backspace xóa cả cặp rỗng; `}` đầu dòng tự lùi 1 cấp; bôi đen rồi gõ `(` `{` `[` `"` sẽ bao quanh đoạn chọn.
 - Dùng sự kiện beforeinput (chạy cả trên điện thoại), giữ được Ctrl+Z, bỏ qua khi đang dùng bộ gõ.
+
+## v57
+- Bỏ việc tự thụt sau `for/if/while/else` (làm lệch dấu `{` ở dòng kế tiếp).
