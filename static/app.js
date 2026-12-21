@@ -3128,7 +3128,7 @@ async function forumSendComment(postId, nameInput, textInput, line, button) {
 })();
 
 // ---------------------------------------------------------------
-// Tô màu Input theo tiến độ cin: xanh = đã đọc, vàng = sắp đọc ở dòng đang dừng.
+// Tô màu Input theo tiến độ cin: xanh = đã đọc từ trước, vàng = vừa đọc ở dòng cin vừa chạy.
 // Tính từ danh sách bước đã ghi (replay.frames) nên tiến/lùi/tua đều đúng.
 // ---------------------------------------------------------------
 var inputTrack = {code: null, frames: null, reads: [], prog: [0]};
@@ -3167,9 +3167,8 @@ function inputProgressAt(k, tokens) {
     const f = replay.frames[j];
     prog[j + 1] = apply(prog[j], inputTrack.reads[(f.line || 1) - 1] || []);
   }
-  const cur = replay.frames[k];
-  const next = cur ? apply(prog[k], inputTrack.reads[(cur.line || 1) - 1] || []) : prog[k];
-  return {done: prog[k], next};
+  // v60: khớp cách tô dòng code/lưới 2 chiều: vàng = vừa đọc (dòng cin VỪA chạy xong), xanh = đã đọc từ trước.
+  return {done: k > 0 ? prog[k - 1] : 0, next: prog[k]};
 }
 
 function refreshInputTrack() {
