@@ -50,11 +50,18 @@ async def static_cache(request: Request, call_next):
     return response
 
 
+# CORS (chỉ bật khi đặt CPPFLOW_CORS_ORIGINS, ví dụ trên MÁY PHỤ): cho phép trình duyệt từ web chính gọi thẳng các bước debug.
+_CORS_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("CPPFLOW_CORS_ORIGINS", "").split(",") if o.strip()]
+if _CORS_ORIGINS:
+    from fastapi.middleware.cors import CORSMiddleware
+    app.add_middleware(CORSMiddleware, allow_origins=_CORS_ORIGINS, allow_methods=["POST", "OPTIONS"],
+                       allow_headers=["content-type"], max_age=600)
 app.add_middleware(GZipMiddleware, minimum_size=800)  # nén HTML/CSS/JS/JSON: tải nhanh hơn, tốn ít băng thông
 
 # Vai trò "runner": nếu đặt CPPFLOW_RUNNER_TOKEN thì mọi lời gọi /api/* (trừ /api/health)
 # phải kèm header X-Runner-Token đúng. Dùng cho máy chạy Docker mà web công khai gọi tới.
 RUNNER_TOKEN = os.environ.get("CPPFLOW_RUNNER_TOKEN", "").strip()
+_DIRECT_STEP_PATH = re.compile(r"^/api/debug/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(step|stop)$")
 
 # Vai trò "web công khai": nếu có mật khẩu runner trong biến môi trường, không cho code người dùng
 # (cùng user, chế độ trực tiếp) đọc được nó qua /proc.
@@ -65,7 +72,10 @@ if remote.TOKEN or RUNNER_TOKEN:
 @app.middleware("http")
 async def require_runner_token(request: Request, call_next):
     path = request.url.path
-    if RUNNER_TOKEN and path.startswith("/api/") and path != "/api/health":
+    # Khi bật CORS cho trình duyệt gọi thẳng máy phụ: miễn mật khẩu cho bước/dừng của một phiên (mã phiên 122 bit là bí mật)
+    # và cho yêu cầu OPTIONS dò đường. Mở phiên mới (/api/debug/start) và mọi API khác VẪN cần mật khẩu.
+    exempt = bool(_CORS_ORIGINS) and (request.method == "OPTIONS" or _DIRECT_STEP_PATH.match(path) is not None)
+    if RUNNER_TOKEN and path.startswith("/api/") and path != "/api/health" and not exempt:
         supplied = request.headers.get("x-runner-token", "")
         if not hmac.compare_digest(supplied.encode("utf-8"), RUNNER_TOKEN.encode("utf-8")):
             return JSONResponse({"detail": "Unauthorized"}, status_code=401)
@@ -138,7 +148,7 @@ def _busy_response(path: str, message: str):
     return JSONResponse(body, headers=headers)
 
 
-APP_VERSION = "v54"  # hiện ở /api/health để biết máy nào đang chạy bản nào
+APP_VERSION = "v56"  # hiện ở /api/health để biết máy nào đang chạy bản nào
 
 
 _DEBUG_TRACE: "deque[str]" = deque(maxlen=10)  # vì sao các lần mở debug gần đây chạy ở máy nào (hiện ở /api/health)

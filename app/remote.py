@@ -35,6 +35,7 @@ TOKEN = os.environ.get("CPPFLOW_REMOTE_RUNNER_TOKEN", "").strip()
 # Đặt CPPFLOW_REMOTE_DEBUG=0 để chỉ chuyển nút "Chạy C++" sang runner, còn debug vẫn chạy trên web công khai.
 # (Container debug trên runner dùng quyền ptrace và seccomp lỏng hơn container chạy thường.)
 DEBUG_ENABLED = os.environ.get("CPPFLOW_REMOTE_DEBUG", "1").strip() != "0"
+DIRECT_STEPS = os.environ.get("CPPFLOW_DIRECT_STEPS", "0").strip() == "1"  # bật: trình duyệt gọi thẳng máy phụ cho bước debug
 ALLOW_DIRECT = os.environ.get("CPPFLOW_REMOTE_ALLOW_DIRECT", "1").strip() != "0"
 
 HEALTH_TIMEOUT = 10             # máy phụ 0,1 CPU đang biên dịch có thể trả lời health chậm, đừng vội coi là hỏng
@@ -328,7 +329,11 @@ def tag_session(data: Any) -> Any:
     """Gắn tiền tố "r<số runner>_" vào sessionId để các bước sau biết phiên debug này nằm trên runner nào."""
     if isinstance(data, dict) and isinstance(data.get("sessionId"), str):
         sid = data["sessionId"]
-        data["sessionId"] = f"r{getattr(_TL, 'last', 0)}_{sid}"
+        idx = getattr(_TL, "last", 0)
+        data["sessionId"] = f"r{idx}_{sid}"
+        if DIRECT_STEPS and 0 <= idx < len(RUNNERS):
+            # Trình duyệt có thể gọi thẳng máy phụ cho các bước sau (nhẹ cho máy chính); thất bại thì tự quay về đường cũ.
+            data["direct"] = {"url": RUNNERS[idx].url.rstrip("/"), "sessionId": sid}
     return data
 
 
