@@ -358,3 +358,6 @@ Mặc định mọi bước debug đi trình duyệt → máy chính → máy ph
 ## v59
 - Debug tô vàng dòng **vừa chạy xong** (không phải dòng sắp chạy), nên khớp với giá trị biến đang hiện; ô lưới vàng cũng theo dòng vừa chạy. Bước đầu tiên (chưa chạy gì) vẫn tô dòng bắt đầu.
 - Tốc độ Phát lại đổi thành Nhanh 50 ms / Vừa 500 ms / Chậm 2000 ms, giống ô Tốc độ của Tiếp tục.
+
+## v60
+- Ô INPUT tô theo dòng vừa chạy: vàng = token vừa được cin đọc, xanh = token đã đọc từ trước; không còn tô vàng trước khi tới dòng cin.
