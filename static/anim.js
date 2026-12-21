@@ -202,7 +202,9 @@
     if (!grids.length) return null;
     const names = new Set(grids.map((g) => g.name));
     const cur = {};
-    gridAccesses(api.getLine(frame.line), names, envOf(frame)).forEach((x) => { (cur[x.name] || (cur[x.name] = new Set())).add(x.r + "," + x.c); });
+    // Ô vàng = ô mà dòng VỪA CHẠY (ở bước trước) đã chạm tới, tính chỉ số theo giá trị biến lúc đó.
+    const hist = api.hist || [], ran = hist.length ? hist[hist.length - 1] : frame;
+    gridAccesses(api.getLine(ran.line), names, envOf(ran)).forEach((x) => { (cur[x.name] || (cur[x.name] = new Set())).add(x.r + "," + x.c); });
     const done = doneSets(api.hist || [], frame);
     return {grids, cur, done, ext: gridExtent(grids, cur, done)};
   }

@@ -1168,8 +1168,11 @@ const dsPrevSizes = new Map();
 function drawFrame(data, opts = {}) {
   setDebugLive(true);
   dsAnimateNew = Boolean(opts.animate);
-  renderDebugSource(data.line);
-  $("debug-line-label").textContent = data.line ? `Dòng: ${data.line}` : "Dòng: —";
+  // v59: tô dòng VỪA CHẠY XONG (khớp với giá trị biến đang hiện). GDB dừng trước dòng kế tiếp nên lấy dòng của bước trước.
+  const hist = opts.hist || [];
+  const ranLine = hist.length ? hist[hist.length - 1].line : data.line;
+  renderDebugSource(ranLine);
+  $("debug-line-label").textContent = ranLine ? `Dòng vừa chạy: ${ranLine}` : "Dòng: —";
   renderDebugVariables(data.variables);
   renderDebugArrays(data.variables);
   renderDebugStructs(data.variables);
@@ -1201,7 +1204,8 @@ function renderDebugState(data) {
     if (data.error) {
       setDebugStatus(data.error, "Lỗi chạy", "error");
     } else {
-      setDebugStatus(`Đang dừng${fn}${data.line ? ` tại dòng ${data.line}` : ""}.`, "Đang debug", "success");
+      const ran = replay.frames.length ? replay.frames[replay.frames.length - 1].line : data.line;
+      setDebugStatus(`Đang dừng${fn}${ran ? ` · dòng vừa chạy: ${ran}` : ""}.`, "Đang debug", "success");
     }
     setDebugButtons(true, false);
   }
@@ -2296,7 +2300,7 @@ function replayGo(index) {
   drawFrame(frame, {back: delta < 0, jump: Math.abs(delta) !== 1, animate: delta === 1, hist: replay.frames.slice(0, replay.idx)});
   const fn = frame.function ? ` trong ${frame.function}()` : "";
   const live = debugSessionId && replay.idx === n - 1 && !replay.viewOnly;
-  setDebugStatus(frame.error || `Bước ${replay.idx + 1}/${n}${fn}${frame.line ? ` · dòng ${frame.line}` : ""}${frame.finished ? " · chương trình kết thúc" : ""}`,
+  setDebugStatus(frame.error || `Bước ${replay.idx + 1}/${n}${fn}${(replay.idx > 0 ? replay.frames[replay.idx - 1].line : frame.line) ? ` · dòng ${replay.idx > 0 ? replay.frames[replay.idx - 1].line : frame.line}` : ""}${frame.finished ? " · chương trình kết thúc" : ""}`,
     replay.viewOnly ? "Phát lại" : (live ? "Đang debug" : "Đang xem lại"), frame.error ? "error" : "success");
   replayRefresh();
 }
