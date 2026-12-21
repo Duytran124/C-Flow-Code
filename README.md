@@ -354,3 +354,7 @@ Mặc định mọi bước debug đi trình duyệt → máy chính → máy ph
 - Ô **vàng**: dòng code sắp chạy chạm tới ô đó (đọc hoặc ghi), tính chỉ số kể cả `a[x+dx[k]][y]`. Ô **xanh**: đã được ghi/xử lý ở các bước trước (dòng `if/while/for` chỉ xét điều kiện thì chưa tính; `cin >>` chỉ nhập dữ liệu nên không tô xanh). Ô đổi giá trị thì nảy lên.
 - Biến của `auto [x, y] = ...` (GDB in `@0x…: 1`) được nhận là biến số.
 - `vector<vector<int>>` có hàng dài ngắn khác nhau (danh sách kề) vẫn vẽ bằng hình đồ thị như cũ.
+
+## v59
+- Debug tô vàng dòng **vừa chạy xong** (không phải dòng sắp chạy), nên khớp với giá trị biến đang hiện; ô lưới vàng cũng theo dòng vừa chạy. Bước đầu tiên (chưa chạy gì) vẫn tô dòng bắt đầu.
+- Tốc độ Phát lại đổi thành Nhanh 50 ms / Vừa 500 ms / Chậm 2000 ms, giống ô Tốc độ của Tiếp tục.
