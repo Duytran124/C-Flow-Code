@@ -595,6 +595,113 @@ def _pretty_type(type_name: str) -> str:
     return text
 
 
+# ---- v58: mảng 2 chiều -> lưới ô (Sân khấu vẽ ô vuông, tô vàng/xanh theo dòng code) ----
+GRID_MAX = 20  # đọc tối đa 20 hàng x 20 cột đầu; mỗi hàng chỉ tốn 1 lệnh GDB
+_SCALAR_ELEM = r"(?:unsigned\s+|signed\s+)?(?:short|int|long|long long|char|bool|float|double|size_t|int\d+_t|uint\d+_t)"
+
+
+def _grid_shape(var_type: str) -> dict[str, Any] | None:
+    """Nhận ra int a[N][M], vector<vector<T>>, array<array<T,M>,N> với T là kiểu số/ký tự/bool."""
+    pretty = _pretty_type(var_type or "").strip()
+    m = re.fullmatch(rf"({_SCALAR_ELEM})\s*\[(\d+)\]\[(\d+)\]", pretty)
+    if m:
+        return {"kind": "carr", "char": "char" in m.group(1), "rows": int(m.group(2)), "cols": int(m.group(3))}
+    m = re.fullmatch(rf"vector<vector<({_SCALAR_ELEM})>>", pretty)
+    if m:
+        return {"kind": "vec", "char": "char" in m.group(1), "rows": None, "cols": None}
+    m = re.fullmatch(rf"array<array<({_SCALAR_ELEM}),\s*(\d+)>,\s*(\d+)>", pretty)
+    if m:
+        return {"kind": "std", "char": "char" in m.group(1), "rows": int(m.group(3)), "cols": int(m.group(2))}
+    return None
+
+
+def _char_text(ch: str) -> str:
+    if ch == "\x00":
+        return "\\0"
+    if ch == "\n":
+        return "\\n"
+    if ch == "\t":
+        return "\\t"
+    return ch
+
+
+def _unescape_gdb_char(body: str) -> str:
+    m = re.fullmatch(r"\\([0-7]{1,3})", body)
+    if m:
+        return chr(int(m.group(1), 8) & 0xFF)
+    if len(body) == 2 and body[0] == "\\":
+        return {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v": "\v", "e": "\x1b"}.get(body[1], body[1])
+    return body
+
+
+def _parse_char_array(text: str) -> list[str] | None:
+    """Hàng char: "#..#\\000\\000", '\\000' <repeats 995 times> -> ['#','.','.','#','\\0',...]."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n and len(out) < 400:
+        c = text[i]
+        if c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                if text[i] == "\\":
+                    m = re.match(r"\\[0-7]{1,3}", text[i:])
+                    if m:
+                        out.append(_char_text(_unescape_gdb_char(m.group(0))))
+                        i += len(m.group(0))
+                    else:
+                        out.append(_char_text(_unescape_gdb_char(text[i:i + 2])))
+                        i += 2
+                else:
+                    out.append(text[i])
+                    i += 1
+            i += 1
+        elif c == "'":
+            m = re.match(r"'(\\[0-7]{1,3}|\\.|[^'\\])'(?: <repeats (\d+) times>)?", text[i:])
+            if not m:
+                return out or None
+            out.extend([_char_text(_unescape_gdb_char(m.group(1)))] * min(int(m.group(2) or 1), 64))
+            i += len(m.group(0))
+        elif text.startswith("...", i):
+            break
+        else:
+            i += 1
+    return out
+
+
+def _parse_scalar_row(text: str) -> list[str] | None:
+    """Hàng số/bool: {0, 1, 2, 0 <repeats 1002 times>} (cả vector, std::array) -> ['0','1','2','0',...]."""
+    t = (text or "").strip()
+    m = re.match(r"std::vector of length \d+, capacity \d+ = (.*)$", t, re.S)
+    if m:
+        t = m.group(1)
+    m = re.fullmatch(r"\{_M_elems = (\{.*\})\}", t, re.S)
+    if m:
+        t = m.group(1)
+    if not (t.startswith("{") and t.endswith("}")):
+        return None
+    body = t[1:-1]
+    if "{" in body or "}" in body or '"' in body:
+        return None
+    out: list[str] = []
+    for token in body.split(", "):
+        token = token.strip()
+        if not token:
+            continue
+        if token.endswith("..."):
+            break
+        rep = re.fullmatch(r"(.*?) <repeats (\d+) times>", token)
+        count = 1
+        if rep:
+            token, count = rep.group(1), min(int(rep.group(2)), 64)
+        ch = re.fullmatch(r"-?\d+ ('(?:\\.|[^'\\])*')", token)  # vector<char>: 120 'x'
+        if ch:
+            token = _char_text(_unescape_gdb_char(ch.group(1)[1:-1]))
+        out.extend([token] * count)
+        if len(out) >= 400:
+            break
+    return out
+
+
 class DebuggerBusy(RuntimeError):
     """Máy này đã đủ số phiên debug: không phải lỗi của code người dùng, nên báo "bận" (HTTP 503) để web chính đổi sang máy khác."""
 
@@ -1634,6 +1741,42 @@ class DebugSession:
             # ---------------------------------------------------------
             # 3. Lấy kiểu và phần tử con cho mảng/vector.
             # ---------------------------------------------------------
+            grids_read = 0
+
+            def read_grid(expr: str, shape: dict[str, Any]) -> dict[str, Any] | None:
+                rows_total = shape["rows"]
+                cols_total = shape["cols"] or 0
+                if shape["kind"] == "vec":
+                    size_text = evaluate(f"{expr}.size()")
+                    try:
+                        rows_total = int(size_text) if size_text is not None else 0
+                    except (ValueError, TypeError):
+                        return None
+                    if rows_total <= 0 or rows_total > 10_000_000:
+                        return None
+                rows: list[list[str]] = []
+                for index in range(min(rows_total, GRID_MAX)):
+                    text = evaluate(f"{expr}[{index}]")
+                    if text is None:
+                        return None
+                    if shape["kind"] == "vec":
+                        length = re.match(r"std::vector of length (\d+)", text)
+                        row_len = int(length.group(1)) if length else 0
+                        if index == 0:
+                            cols_total = row_len
+                        elif row_len != cols_total:
+                            return None  # các hàng dài ngắn khác nhau: là danh sách kề (đồ thị), không phải lưới
+                    row = _parse_char_array(text) if (shape["char"] and shape["kind"] == "carr") else _parse_scalar_row(text)
+                    if row is None:
+                        return None
+                    rows.append(row[:GRID_MAX])
+                if not rows or cols_total <= 0:
+                    return None
+                width = min(cols_total, GRID_MAX)
+                pad = "\\0" if shape["char"] else ""
+                rows = [(r + [pad] * width)[:width] for r in rows]
+                return {"r": rows_total, "c": cols_total, "rows": rows}
+
             for variable in variables:
                 expression = variable["name"]
                 created_var: str | None = None
@@ -1673,6 +1816,20 @@ class DebugSession:
                         variable["expandable"] = False
                         variable["numChildren"] = 0
                         continue
+
+                    # v58: mảng 2 chiều -> lưới ô (mỗi hàng 1 lệnh GDB, không liệt kê từng ô).
+                    shape = _grid_shape(var_type) if grids_read < 4 else None
+                    if shape:
+                        grid = read_grid(expression, shape)
+                        if grid:
+                            grids_read += 1
+                            variable["grid"] = grid
+                            variable["arrayLike"] = False
+                            variable["expandable"] = False
+                            variable["numChildren"] = 0
+                            variable["children"] = []
+                            variable["value"] = f"[lưới {grid['r']}×{grid['c']}]"
+                            continue
 
                     # Mảng gồm nhiều vector (vector<int> adj[N], vector<vector<int>>): liệt kê từng phần tử rất chậm
                     # (GDB phải "in đẹp" từng vector, ~1 giây mỗi bước) nên không in; hình vẽ nằm ở khung "Cấu trúc dữ liệu".
@@ -1827,7 +1984,13 @@ class DebugSession:
                     for var in variables:
                         info = ds_info.get(var.get("name"))
                         if info and not var.get("uninitialized"):
+                            grid = var.get("grid")
+                            if grid and grid.get("c", 0) >= 2:
+                                continue  # vector<vector<int>> các hàng đều nhau là lưới: vẽ lưới, khỏi vẽ đồ thị
                             var["ds"] = info
+                            if grid:
+                                del var["grid"]
+                                var["value"] = "(nhiều vector — xem hình ở khung Cấu trúc dữ liệu)"
             except Exception as exc:
                 print(f"[DEBUG DS] {exc}", flush=True)
 
