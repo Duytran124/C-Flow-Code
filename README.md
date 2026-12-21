@@ -348,3 +348,9 @@ Mặc định mọi bước debug đi trình duyệt → máy chính → máy ph
 
 ## v57
 - Bỏ việc tự thụt sau `for/if/while/else` (làm lệch dấu `{` ở dòng kế tiếp).
+
+## v58 — Mảng 2 chiều thành lưới ô (Debug)
+- `int a[N][M]`, `bool visited[N][M]`, `char g[N][M]`, `vector<vector<T>>` (các hàng đều nhau), `array<array<T,M>,N>` được đọc thành lưới (tối đa 20×20 ô đầu, mỗi hàng 1 lệnh GDB) và vẽ ở Sân khấu, có số hàng/cột. Mảng lớn hơn 1000 trước đây hiện thành chuỗi `{0 <repeats…>}`.
+- Ô **vàng**: dòng code sắp chạy chạm tới ô đó (đọc hoặc ghi), tính chỉ số kể cả `a[x+dx[k]][y]`. Ô **xanh**: đã được ghi/xử lý ở các bước trước (dòng `if/while/for` chỉ xét điều kiện thì chưa tính; `cin >>` chỉ nhập dữ liệu nên không tô xanh). Ô đổi giá trị thì nảy lên.
+- Biến của `auto [x, y] = ...` (GDB in `@0x…: 1`) được nhận là biến số.
+- `vector<vector<int>>` có hàng dài ngắn khác nhau (danh sách kề) vẫn vẽ bằng hình đồ thị như cũ.
