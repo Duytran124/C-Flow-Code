@@ -612,3 +612,21 @@ body.anim-off .stg-pop, body.anim-off .stg-grow, body.anim-off .stg-new, body.an
 .stdin-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; }
 .stdin-legend .lg-done::before { background: rgba(78, 201, 100, .5); }
 .stdin-legend .lg-next::before { background: rgba(255, 213, 79, .8); }
+
+/* v58: mảng 2 chiều vẽ thành lưới ô; vàng = dòng code sắp chạm tới, xanh = đã ghi xong */
+.stg-grid { margin: 10px 0 12px; }
+.stg-grid .stg-name { display: block; font: 600 11.5px var(--mono); opacity: .85; margin-bottom: 4px; }
+.stg-grid .stg-name small { font-weight: 400; opacity: .6; }
+.stg-gscroll { overflow-x: auto; padding-bottom: 4px; }
+.stg-gt { border-collapse: separate; border-spacing: 2px; }
+.stg-gt th { font: 10.5px var(--mono); opacity: .5; font-weight: 400; min-width: 16px; padding: 0 2px; text-align: center; }
+.stg-g { min-width: 30px; height: 28px; padding: 0 3px; text-align: center; font: 700 13px var(--mono); border: 2px solid #3794ff; border-radius: 4px; background: rgba(55, 148, 255, .12); transition: background .25s, border-color .25s; }
+.stg-g.def { font-weight: 400; opacity: .55; }
+.stg-g.done { border-color: #3fb950; background: rgba(63, 185, 80, .38); opacity: 1; }
+.stg-g.cur { border-color: #ffd60a; background: #ffd60a; color: #1e1e1e; opacity: 1; box-shadow: 0 0 0 2px rgba(255, 214, 10, .35); }
+.stg-gmore { font-size: 12px; opacity: .6; margin-top: 2px; }
+.stg-glegend { font-size: 12px; opacity: .75; margin: 2px 0 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.stg-glegend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; border: 2px solid; }
+.stg-glegend i.cur { background: #ffd60a; border-color: #ffd60a; }
+.stg-glegend i.done { background: rgba(63, 185, 80, .5); border-color: #3fb950; margin-left: 8px; }
+body.anim-off .stg-g { transition: none; }

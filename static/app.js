@@ -1189,7 +1189,7 @@ function renderDebugState(data) {
     return;
   }
   debugFinished = Boolean(data.finished);
-  drawFrame(data, {animate: true});
+  drawFrame(data, {animate: true, hist: replay.frames});
   recordFrame(data);
   if (data.finished) {
     stopDebugTimer();
@@ -2293,7 +2293,7 @@ function replayGo(index) {
   replay.idx = Math.max(0, Math.min(n - 1, index));
   const frame = replay.frames[replay.idx];
   const delta = replay.idx - before;
-  drawFrame(frame, {back: delta < 0, jump: Math.abs(delta) !== 1, animate: delta === 1});
+  drawFrame(frame, {back: delta < 0, jump: Math.abs(delta) !== 1, animate: delta === 1, hist: replay.frames.slice(0, replay.idx)});
   const fn = frame.function ? ` trong ${frame.function}()` : "";
   const live = debugSessionId && replay.idx === n - 1 && !replay.viewOnly;
   setDebugStatus(frame.error || `Bước ${replay.idx + 1}/${n}${fn}${frame.line ? ` · dòng ${frame.line}` : ""}${frame.finished ? " · chương trình kết thúc" : ""}`,
@@ -2365,6 +2365,7 @@ function slimVars(vars) {
     if (v.numChildren) o.k = v.numChildren;
     if (v.children && v.children.length) o.c = v.children;
     if (v.ds) o.d = v.ds;
+    if (v.grid) o.g = v.grid;
     return o;
   });
 }
@@ -2372,7 +2373,7 @@ function slimVars(vars) {
 function fatVars(vars) {
   return vars.map((o) => ({
     name: o.n, value: o.v, type: o.t, uninitialized: Boolean(o.u), arrayLike: Boolean(o.a),
-    expandable: Boolean(o.e), numChildren: o.k || 0, children: o.c || [], ds: o.d || undefined,
+    expandable: Boolean(o.e), numChildren: o.k || 0, children: o.c || [], ds: o.d || undefined, grid: o.g || undefined,
   }));
 }
 
