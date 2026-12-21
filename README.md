@@ -333,3 +333,15 @@ Web chính có thể đẩy việc sang một hoặc nhiều máy phụ khi đan
 
 ## v54
 - Mở debug gặp "máy đang đông" thì trình duyệt tự thử lại tối đa 8 lần (chờ 4/6/8/10/10/10/10/10 giây, tổng khoảng 68 giây) thay vì 4 lần (khoảng 28 giây). `tools/loaddebug.py` cũng vậy.
+
+## v55 — Bước debug đi thẳng tới máy phụ (tùy chọn, mặc định TẮT)
+Mặc định mọi bước debug đi trình duyệt → máy chính → máy phụ. Bật tính năng này thì sau khi mở phiên, các bước/dừng đi thẳng trình duyệt → máy phụ (máy chính nhẹ hơn, bớt 1 chặng mạng).
+- Máy CHÍNH: đặt `CPPFLOW_DIRECT_STEPS=1`.
+- MỖI máy phụ: đặt `CPPFLOW_CORS_ORIGINS=https://c-flow-code.onrender.com` (địa chỉ web chính, không có dấu `/` cuối).
+- Chỉ bước/dừng của một phiên (mã phiên uuid) được miễn mật khẩu runner; mở phiên mới và mọi API khác vẫn cần mật khẩu.
+- Nếu trình duyệt không gọi thẳng được (CORS, mạng...), lần đầu thất bại sẽ tự quay về đường qua máy chính.
+
+## v56 — Soạn code kiểu Code::Blocks
+- Enter: giữ thụt đầu dòng; sau `{` thụt thêm 4 khoảng; Enter giữa `{|}` tách thành 3 dòng; sau `if/for/while/else` không ngoặc cũng thụt, và lùi lại sau câu lệnh duy nhất; sau `case x:`.
+- Tự đóng `(` `[` `{` `"` `'`; gõ ký tự đóng thì nhảy qua; Backspace xóa cả cặp rỗng; `}` đầu dòng tự lùi 1 cấp; bôi đen rồi gõ `(` `{` `[` `"` sẽ bao quanh đoạn chọn.
+- Dùng sự kiện beforeinput (chạy cả trên điện thoại), giữ được Ctrl+Z, bỏ qua khi đang dùng bộ gõ.
