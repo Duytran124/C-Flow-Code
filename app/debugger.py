@@ -868,6 +868,8 @@ class DebugSession:
         self._last_pos: tuple[str, str] | None = None
         self._last_fn_end = False
         self._last_depth = 0
+        self._snap_was_end = False
+        self._prev_stack_len = 0  # v61: phát hiện bước vừa vào hàm mới để lấy tham số cho cây gọi hàm
         self._snap_depth = 0
         self._queued: list[dict[str, Any]] = []
         self._source_code = code
@@ -1971,6 +1973,23 @@ class DebugSession:
             except Exception as exc:
                 print(f"[DEBUG STACK] {exc}", flush=True)
 
+        # v61: vừa vào một hàm mới (stack dài thêm) -> lấy tham số để web vẽ cây gọi hàm đệ quy fib(5), fib(4)...
+        call_args = None
+        if stack and not self._finished and self._stopped:
+            # Lời gọi mới: stack dài thêm, hoặc vừa ở dấu } mà độ sâu không giảm (đệ quy: fib(1) xong rồi sang fib(0) cùng độ sâu).
+            if len(stack) > self._prev_stack_len or (len(stack) == self._prev_stack_len and self._snap_was_end):
+                call_args = []
+                try:
+                    res, _ = self._mi_command("-stack-list-arguments --simple-values 0 0")
+                    call_args = [
+                        {"name": m.group(1), "value": m.group(2)}
+                        for m in re.finditer(r'name="([^"]*)"(?:,type="[^"]*")?,value="((?:[^"\\]|\\.)*)"', res or "")
+                    ][:4]
+                except Exception:
+                    call_args = []
+            self._prev_stack_len = len(stack)
+            self._snap_was_end = self._is_function_end(event)
+
         # Cấu trúc dữ liệu (danh sách liên kết, cây, stack/queue/map/set) để web vẽ hình.
         if self._want_ds and variables and not self._finished and self._stopped:
             try:
@@ -2025,6 +2044,8 @@ class DebugSession:
             "reason": reason,
             "error": error_text,
         }
+        if call_args is not None:
+            snapshot["callArgs"] = call_args
 
         if not self._finished and line_number is not None:
             self._last_good_snapshot = dict(snapshot)
@@ -2077,11 +2098,17 @@ class DebugSession:
                 pos = (fields.get("func", ""), fields.get("line", ""))
                 if not stop or self._is_exit_event(stop) or 'reason="signal-received"' in stop:
                     break
-                repeated_brace = line_text == "}" and pos == self._last_pos
+                # v62: đệ quy: dấu } của lời gọi KHÁC (độ sâu khác) không phải là lần dừng lặp lại.
+                repeated_brace = (
+                    line_text == "}" and pos == self._last_pos
+                    and (self._snap_depth == 0 or self._stack_depth() == self._snap_depth)
+                )
                 # Vừa ở dấu } kết thúc hàm mà vẫn còn trong hàm đó (đang hủy biến cục bộ).
                 lingering = (
                     self._last_fn_end
                     and pos[0] == self._last_pos[0]
+                    # v62: đệ quy fib(n-2) cũng cùng tên hàm + cùng độ sâu nhưng là lời gọi MỚI (không nằm ở dấu }) -> không được bỏ qua.
+                    and self._is_function_end(stop)
                     and self._stack_depth() == self._last_depth
                 ) if self._last_pos else False
                 if not (repeated_brace or lingering):
