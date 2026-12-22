@@ -185,6 +185,30 @@ window.CF_SAMPLES = [
   "code": "#include <bits/stdc++.h>\nusing namespace std;\n\nvector<int> adj[105];\nbool visited[105];\n\nvoid dfs(int u)\n{\n    visited[u] = true;\n    cout << u << \" \";\n    for (int v : adj[u])\n        if (!visited[v])\n            dfs(v);\n}\n\nint main()\n{\n    int n, m;\n    cin >> n >> m;\n    for (int i = 0; i < m; i++)\n    {\n        int u, v;\n        cin >> u >> v;\n        adj[u].push_back(v);\n        adj[v].push_back(u);\n    }\n    dfs(1);\n    return 0;\n}\n"
  },
  {
+  "id": "dijkstra",
+  "topic": "Đồ thị",
+  "title": "Dijkstra: đường đi ngắn nhất",
+  "desc": "Trọng số không âm. Mỗi lần lấy đỉnh gần nhất trong priority_queue rồi cập nhật hàng xóm. In khoảng cách từ đỉnh 1.",
+  "input": "5 6\n1 2 4\n1 3 1\n3 2 2\n2 4 1\n3 4 5\n4 5 3",
+  "code": "#include <bits/stdc++.h>\nusing namespace std;\n\nint main()\n{\n    int n, m;\n    cin >> n >> m;\n    vector<pair<int, int>> adj[105];\n    for (int i = 0; i < m; i++)\n    {\n        int u, v, w;\n        cin >> u >> v >> w;\n        adj[u].push_back({v, w});\n        adj[v].push_back({u, w});\n    }\n    int dist[105];\n    for (int i = 1; i <= n; i++)\n        dist[i] = 1000000000;\n    dist[1] = 0;\n    priority_queue<pair<int, int>, vector<pair<int, int>>, greater<pair<int, int>>> pq;\n    pq.push({0, 1});\n    while (!pq.empty())\n    {\n        auto [d, u] = pq.top();\n        pq.pop();\n        if (d > dist[u])\n            continue;\n        for (auto [v, w] : adj[u])\n        {\n            if (dist[u] + w < dist[v])\n            {\n                dist[v] = dist[u] + w;\n                pq.push({dist[v], v});\n            }\n        }\n    }\n    for (int i = 1; i <= n; i++)\n        cout << dist[i] << \" \";\n    return 0;\n}\n"
+ },
+ {
+  "id": "kruskal",
+  "topic": "Đồ thị",
+  "title": "Kruskal: cây khung nhỏ nhất",
+  "desc": "Sắp xếp cạnh theo trọng số, dùng DSU để bỏ cạnh tạo chu trình.",
+  "input": "4 5\n1 2 1\n2 3 3\n1 3 2\n3 4 4\n2 4 5",
+  "code": "#include <bits/stdc++.h>\nusing namespace std;\n\nstruct Edge\n{\n    int u, v, w;\n};\n\nint parent_[105];\n\nint findRoot(int x)\n{\n    while (parent_[x] != x)\n    {\n        parent_[x] = parent_[parent_[x]];\n        x = parent_[x];\n    }\n    return x;\n}\n\nint main()\n{\n    int n, m;\n    cin >> n >> m;\n    vector<Edge> edges(m);\n    for (int i = 0; i < m; i++)\n        cin >> edges[i].u >> edges[i].v >> edges[i].w;\n    sort(edges.begin(), edges.end(), [](const Edge &a, const Edge &b) { return a.w < b.w; });\n    for (int i = 1; i <= n; i++)\n        parent_[i] = i;\n    int total = 0;\n    for (int i = 0; i < m; i++)\n    {\n        int ru = findRoot(edges[i].u);\n        int rv = findRoot(edges[i].v);\n        if (ru != rv)\n        {\n            parent_[ru] = rv;\n            total += edges[i].w;\n        }\n    }\n    cout << total;\n    return 0;\n}\n"
+ },
+ {
+  "id": "kosaraju",
+  "topic": "Đồ thị",
+  "title": "Kosaraju: thành phần liên thông mạnh",
+  "desc": "DFS lần 1 ghi thứ tự kết thúc, DFS lần 2 trên đồ thị đảo cạnh.",
+  "input": "5 6\n1 2\n2 3\n3 1\n3 4\n4 5\n5 4",
+  "code": "#include <bits/stdc++.h>\nusing namespace std;\n\nvector<int> adj[105], radj[105];\nbool visited[105];\nint comp[105];\nstack<int> order;\n\nvoid dfs1(int u)\n{\n    visited[u] = true;\n    for (int v : adj[u])\n        if (!visited[v])\n            dfs1(v);\n    order.push(u);\n}\n\nvoid dfs2(int u, int id)\n{\n    comp[u] = id;\n    for (int v : radj[u])\n        if (comp[v] == 0)\n            dfs2(v, id);\n}\n\nint main()\n{\n    int n, m;\n    cin >> n >> m;\n    for (int i = 0; i < m; i++)\n    {\n        int u, v;\n        cin >> u >> v;\n        adj[u].push_back(v);\n        radj[v].push_back(u);\n    }\n    for (int i = 1; i <= n; i++)\n        if (!visited[i])\n            dfs1(i);\n    int count = 0;\n    while (!order.empty())\n    {\n        int u = order.top();\n        order.pop();\n        if (comp[u] == 0)\n        {\n            count++;\n            dfs2(u, count);\n        }\n    }\n    cout << count << \"\\n\";\n    for (int i = 1; i <= n; i++)\n        cout << comp[i] << \" \";\n    return 0;\n}\n"
+ },
+ {
   "id": "fibonacci-dp",
   "topic": "Quy hoạch động",
   "title": "Fibonacci bằng quy hoạch động",
