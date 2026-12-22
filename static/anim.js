@@ -197,6 +197,51 @@
     return {rows: Math.min(maxR, Math.max(R + 1, Math.min(5, maxR))), cols: Math.min(maxC, Math.max(C + 1, Math.min(5, maxC)))};
   }
 
+  // ----- v61: cây gọi hàm đệ quy (dựng từ call stack của các bước đã đi qua) -----
+  const MAX_TREE_NODES = 120;
+  function buildTree(hist, cur) {
+    const nodes = [];
+    let path = [];
+    const feed = (f) => {
+      const chain = ((f && f.stack) || []).map((x) => x.function).reverse();
+      const n = chain.length;
+      if (!n) return;
+      while (path.length > n) nodes[path.pop()].done = true;
+      // Lời gọi mới ở cùng độ sâu (anh em: fib(1) xong rồi tới fib(0)): đóng nút cũ, mở nút mới.
+      if (path.length === n && f.callArgs !== undefined) nodes[path.pop()].done = true;
+      while (path.length < n) {
+        const idx = path.length;
+        const node = {id: nodes.length, fn: chain[idx], args: idx === n - 1 && f.callArgs ? f.callArgs : null, kids: [], done: false, parent: idx ? path[idx - 1] : -1};
+        nodes.push(node);
+        if (node.parent >= 0) nodes[node.parent].kids.push(node.id);
+        path.push(node.id);
+      }
+    };
+    hist.forEach(feed);
+    feed(cur);
+    if (cur && cur.finished) path.forEach((i) => { nodes[i].done = true; });
+    return {nodes, active: path.length ? path[path.length - 1] : -1};
+  }
+
+  function treeHtml(frame) {
+    if (!frame || !(frame.stack || []).length) return "";
+    const {nodes, active} = buildTree(api.hist || [], frame);
+    if (!nodes.some((nd) => nd.parent >= 0 && nodes[nd.parent].fn === nd.fn)) return "";  // chỉ vẽ khi có đệ quy
+    let shown = 0;
+    const label = (nd) => esc(nd.fn + "(" + (nd.args || []).map((x) => String(x.value).replace(REF_RE, "").slice(0, 8)).join(", ") + ")");
+    const walk = (id) => {
+      if (shown >= MAX_TREE_NODES) return "";
+      shown++;
+      const nd = nodes[id];
+      const cls = "rt-n" + (id === active ? " cur" : nd.done ? " done" : "");
+      const kids = nd.kids.map(walk).join("");
+      return `<li><span class="${cls}">${label(nd)}</span>${kids ? `<ul>${kids}</ul>` : ""}</li>`;
+    };
+    const body = walk(0);
+    const more = nodes.length > shown ? `<div class="stg-gmore">… còn ${nodes.length - shown} lời gọi nữa</div>` : "";
+    return `<div class="stg-tree"><span class="stg-name">Cây gọi hàm<small> ${nodes.length} lời gọi</small></span><div class="stg-gscroll"><ul class="rt">${body}</ul></div>${more}<div class="stg-glegend"><i class="cur"></i> đang chạy <i class="done"></i> đã trả về xong · viền xanh dương: đang chờ hàm con (bấm “Vào hàm” để cây hiện ra)</div></div>`;
+  }
+
   function gridState(frame) {
     const {grids} = collect(frame);
     if (!grids.length) return null;
@@ -213,7 +258,8 @@
     const stage = $("anim-stage"), panel = $("anim-stage-panel");
     if (!stage || !panel) return;
     const {scalars, arrays, grids} = collect(frame);
-    panel.hidden = scalars.length + arrays.length + grids.length === 0;
+    const treeStr = treeHtml(frame);
+    panel.hidden = scalars.length + arrays.length + grids.length === 0 && !treeStr;
     if (panel.hidden) { stage.textContent = ""; return; }
     let html = '<div class="stg-vars">';
     scalars.forEach((v) => {
@@ -236,9 +282,9 @@
     const gs = gridState(frame);
     if (gs) {
       gs.grids.forEach((g) => { html += gridHtml(g, gs.ext, gs.cur, gs.done); });
-      html += '<div class="stg-glegend"><i class="cur"></i> vàng: dòng code sắp chạm tới ô này <i class="done"></i> xanh: ô đã xử lý xong</div>';
+      html += '<div class="stg-glegend"><i class="cur"></i> vàng: dòng code vừa chạm tới ô này <i class="done"></i> xanh: ô đã xử lý xong</div>';
     }
-    stage.innerHTML = html + '<div class="stg-layer" id="stg-layer"></div>';
+    stage.innerHTML = html + treeStr + '<div class="stg-layer" id="stg-layer"></div>';
   }
 
   // ----- Phân tích dòng code vừa chạy: biến nào là "đích", biến nào là "nguồn" -----

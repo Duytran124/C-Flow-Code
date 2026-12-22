@@ -247,15 +247,6 @@ updateCodeHighlight();
 updateLineCount();
 $("code").addEventListener("input", updateLineCount);
 
-// Phím Tab chèn 4 dấu cách thay vì nhảy focus sang phần tử khác.
-$("code").addEventListener("keydown", (event) => {
-  if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
-  event.preventDefault();
-  const editor = event.target;
-  editor.setRangeText("    ", editor.selectionStart, editor.selectionEnd, "end");
-  editor.dispatchEvent(new Event("input", {bubbles: true}));
-});
-
 // ---------------------------------------------------------------
 // Soạn code kiểu Code::Blocks: tự thụt đầu dòng khi xuống dòng, tự đóng ( [ { " ', gõ ký tự đóng thì nhảy qua,
 // Backspace xóa cả cặp rỗng, "}" tự lùi đầu dòng, bôi đen rồi gõ ( { [ " ' sẽ bao quanh đoạn đã chọn.
@@ -377,6 +368,77 @@ $("code").addEventListener("keydown", (event) => {
       setCaret(start + 1);
     }
   });
+
+  // ----- v61: phím tắt kiểu Code::Blocks -----
+  // Tab / Shift+Tab: thụt / lùi 4 khoảng (cả các dòng đang bôi đen). Ctrl+/ : bật tắt comment //. Ctrl+D: nhân đôi dòng.
+  function blockRange(value, start, end) {
+    const bs = value.lastIndexOf("\n", start - 1) + 1;
+    const be0 = end > start && value[end - 1] === "\n" ? end - 1 : end;  // bôi tới đầu dòng kế thì không tính dòng đó
+    let be = value.indexOf("\n", be0);
+    if (be < 0) be = value.length;
+    return {bs, be};
+  }
+
+  // fn nhận mảng dòng, trả về mảng dòng mới. Giữ vùng chọn/con trỏ gần chỗ cũ, Ctrl+Z hoàn tác được 1 lần.
+  function editLines(fn, caretMovesIfBefore) {
+    const value = editor.value, s = editor.selectionStart, e = editor.selectionEnd;
+    const {bs, be} = blockRange(value, s, e);
+    const oldLines = value.slice(bs, be).split("\n");
+    const newLines = fn(oldLines);
+    const text = newLines.join("\n");
+    if (text === value.slice(bs, be)) return;
+    editor.setSelectionRange(bs, be);
+    insert(text);
+    const total = text.length - (be - bs);
+    let delta = newLines[0].length - oldLines[0].length;
+    if (caretMovesIfBefore !== undefined && s - bs < caretMovesIfBefore) delta = 0;
+    const ns = Math.max(bs, s + delta);
+    editor.setSelectionRange(ns, s === e ? ns : Math.max(ns, e + total));
+  }
+
+  const indentLines = (lines) => lines.map((l) => (l.trim() ? INDENT + l : l));
+  const outdentLines = (lines) => lines.map((l) => l.replace(/^(?: {1,4}|\t)/, ""));
+  function toggleComment(lines) {
+    const filled = lines.filter((l) => l.trim());
+    if (!filled.length) return lines;
+    if (filled.every((l) => /^\s*\/\//.test(l))) return lines.map((l) => l.replace(/^(\s*)\/\/ ?/, "$1"));
+    const col = Math.min(...filled.map((l) => /^[ \t]*/.exec(l)[0].length));
+    return lines.map((l) => (l.trim() ? l.slice(0, col) + "// " + l.slice(col) : l));
+  }
+
+  editor.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.altKey) return;
+    const mod = event.ctrlKey || event.metaKey;
+    const key = event.key;
+    const s = editor.selectionStart, e = editor.selectionEnd;
+
+    if (key === "Tab" && !mod) {
+      event.preventDefault();
+      if (event.shiftKey) { editLines(outdentLines); return; }
+      if (s === e) {                                   // không bôi đen: nhảy tới mốc 4 khoảng kế tiếp
+        const col = s - (editor.value.lastIndexOf("\n", s - 1) + 1);
+        insert(" ".repeat(INDENT.length - (col % INDENT.length)));
+      } else editLines(indentLines);
+      return;
+    }
+    if (mod && !event.shiftKey && key === "/") {
+      event.preventDefault();
+      const lineStart = editor.value.lastIndexOf("\n", s - 1) + 1;
+      const lineText = editor.value.slice(lineStart, editor.value.indexOf("\n", s) < 0 ? undefined : editor.value.indexOf("\n", s));
+      const adding = !/^\s*\/\//.test(lineText);
+      editLines(toggleComment, adding ? /^[ \t]*/.exec(lineText)[0].length : undefined);
+      return;
+    }
+    if (mod && !event.shiftKey && (key === "d" || key === "D")) {
+      event.preventDefault();
+      const value = editor.value;
+      const {bs, be} = blockRange(value, s, e);
+      const text = value.slice(bs, be);
+      editor.setSelectionRange(be, be);
+      insert("\n" + text);
+      editor.setSelectionRange(s + text.length + 1, e + text.length + 1);
+    }
+  });
 })();
 
 // Ô chọn "Mẫu code": nạp ví dụ Mặc định / Đồ thị / Cây (hiện vẫn là code C++ thông thường).
@@ -388,6 +450,7 @@ $("example-select").addEventListener("change", () => {
   if (typeof markDebugSourceChanged === "function") markDebugSourceChanged();
   $("stdin").value = exampleInputs[currentMode];
   clearOutput();
+  if (window.cfSaveCode) window.cfSaveCode();
 });
 
 $("reset-code").addEventListener("click", () => {
@@ -396,7 +459,103 @@ $("reset-code").addEventListener("click", () => {
   updateLineCount();
   if (typeof markDebugSourceChanged === "function") markDebugSourceChanged();
   $("stdin").value = exampleInputs[currentMode];
+  if (window.cfSaveCode) window.cfSaveCode();
 });
+
+// v62: tự lưu code + input vào trình duyệt (localStorage) để lỡ đóng tab / tải lại trang không bị mất bài.
+// Mở bằng link chia sẻ thì dùng code trong link, không phủ bản đã lưu cho tới khi bạn sửa.
+(function autoSaveCode() {
+  const KEY_CODE = "cf-code", KEY_STDIN = "cf-stdin";
+  let timer = null;
+  function save() {
+    try {
+      localStorage.setItem(KEY_CODE, $("code").value);
+      localStorage.setItem(KEY_STDIN, $("stdin").value);
+    } catch (e) { /* trình duyệt chặn lưu thì bỏ qua */ }
+  }
+  window.cfSaveCode = save;
+  const later = () => { clearTimeout(timer); timer = setTimeout(save, 500); };
+  $("code").addEventListener("input", later);
+  $("stdin").addEventListener("input", later);
+  window.addEventListener("beforeunload", save);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
+  if (location.hash.length > 1) return;           // link chia sẻ / bản phát lại: không khôi phục
+  try {
+    const savedCode = localStorage.getItem(KEY_CODE);
+    if (savedCode && savedCode.trim()) {
+      $("code").value = savedCode;
+      $("stdin").value = localStorage.getItem(KEY_STDIN) || "";
+      updateCodeHighlight();
+      updateLineCount();
+    }
+  } catch (e) { /* bỏ qua */ }
+})();
+
+// v62: thư viện bài mẫu (static/samples.js). Mở bằng nút "Bài mẫu"; link ?bai=<id> mở thẳng một bài.
+(function sampleLibrary() {
+  const list = window.CF_SAMPLES || [];
+  const modal = $("sample-modal"), box = $("sample-list"), search = $("sample-search");
+  if (!modal || !list.length) { const b = $("sample-open"); if (b) b.hidden = true; return; }
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  const norm = (s) => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+
+  function load(sample) {
+    if (setViewIsDebugActive()) { showToast("Đang debug: bấm Dừng trước khi nạp bài khác.", true); return false; }
+    $("code").value = sample.code;
+    $("stdin").value = sample.input || "";
+    updateCodeHighlight();
+    updateLineCount();
+    if (typeof markDebugSourceChanged === "function") markDebugSourceChanged();
+    if (typeof clearOutput === "function") clearOutput();
+    if (window.cfSaveCode) window.cfSaveCode();
+    showToast(`Đã nạp bài: ${sample.title}`);
+    return true;
+  }
+  function setViewIsDebugActive() { return typeof debugSessionId !== "undefined" && Boolean(debugSessionId) && !debugFinished; }
+
+  function render() {
+    const q = norm(search.value.trim());
+    const topics = [];
+    list.filter((s) => !q || norm(`${s.title} ${s.topic} ${s.desc}`).includes(q)).forEach((s) => {
+      let t = topics.find((x) => x.name === s.topic);
+      if (!t) topics.push(t = {name: s.topic, items: []});
+      t.items.push(s);
+    });
+    box.innerHTML = topics.length ? topics.map((t) => `<div class="sample-topic">${esc(t.name)}</div>` + t.items.map((s) =>
+      `<button type="button" class="sample-item" data-id="${esc(s.id)}"><div><b>${esc(s.title)}</b><span>${esc(s.desc)}</span></div><span class="sample-link" data-link="${esc(s.id)}" role="button" tabindex="0" title="Sao chép link bài này">Link</span></button>`).join("")).join("")
+      : '<div class="sample-empty">Không có bài nào khớp.</div>';
+  }
+  const open = () => { modal.hidden = false; search.value = ""; render(); setTimeout(() => search.focus(), 30); };
+  const close = () => { modal.hidden = true; };
+
+  $("sample-open").addEventListener("click", open);
+  $("sample-close").addEventListener("click", close);
+  modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !modal.hidden) close(); });
+  search.addEventListener("input", render);
+  box.addEventListener("click", async (e) => {
+    const link = e.target.closest("[data-link]");
+    if (link) {
+      e.stopPropagation();
+      const url = `${location.origin}${location.pathname}?bai=${encodeURIComponent(link.dataset.link)}`;
+      showToast((await copyText(url)) ? "Đã sao chép link bài mẫu." : url);
+      return;
+    }
+    const item = e.target.closest(".sample-item");
+    const sample = item && list.find((s) => s.id === item.dataset.id);
+    if (sample && load(sample)) close();
+  });
+
+  // Mở bằng link ?bai=<id>: nạp bài đó (ưu tiên hơn bản tự lưu), nếu link chia sẻ #... thì bỏ qua.
+  const id = new URLSearchParams(location.search).get("bai");
+  const hit = id && location.hash.length <= 1 ? list.find((s) => s.id === id) : null;
+  if (hit) {
+    $("code").value = hit.code;
+    $("stdin").value = hit.input || "";
+    updateCodeHighlight();
+    updateLineCount();
+  }
+})();
 
 // Chuyển giữa chế độ "Chạy" và "Debug": mỗi lúc chỉ hiện một chế độ.
 function setView(view) {
@@ -2248,6 +2407,7 @@ function frameCopy(data) {
     line: data.line || 0, function: data.function || "",
     variables: data.variables || [], stack: (data.stack || []).map((x) => ({function: x.function, line: x.line})),
     stdout: data.stdout || "", finished: Boolean(data.finished), error: data.error || "",
+    callArgs: data.callArgs || undefined,
   };
 }
 
@@ -2393,6 +2553,7 @@ function packFrames(frames) {
       sJ === prevS ? 0 : JSON.parse(sJ),
       outAppend ? 1 : 0, outAppend ? f.stdout.slice(prevOut.length) : f.stdout,
       f.finished ? 1 : 0, f.error,
+      f.callArgs ? f.callArgs.map((x) => [x.name, x.value]) : 0,
     ];
     prevV = vJ; prevS = sJ; prevOut = f.stdout;
     return row;
@@ -2405,7 +2566,7 @@ function unpackFrames(rows) {
     if (r[2] !== 0) vars = fatVars(r[2]);
     if (r[3] !== 0) stack = r[3].map((x) => ({function: x[0], line: x[1]}));
     out = r[4] ? out + r[5] : r[5];
-    return {line: r[0], function: r[1], variables: vars, stack, stdout: out, finished: Boolean(r[6]), error: r[7] || ""};
+    return {line: r[0], function: r[1], variables: vars, stack, stdout: out, finished: Boolean(r[6]), error: r[7] || "", callArgs: r[8] ? r[8].map((x) => ({name: x[0], value: x[1]})) : undefined};
   });
 }
 

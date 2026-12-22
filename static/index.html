@@ -68,6 +68,7 @@
           <option value="tree">Cây</option>
         </select>
       </label>
+      <button type="button" id="sample-open" class="share-button hide-in-stress" title="Thư viện bài mẫu có sẵn input">Bài mẫu</button>
       <div class="spacer"></div>
       <button type="button" id="share-code" class="share-button" title="Sao chép link chứa code và input">
         <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3.5" cy="7" r="1.8"/><circle cx="10.5" cy="3" r="1.8"/><circle cx="10.5" cy="11" r="1.8"/><path d="M5.2 6.1 8.8 3.9M5.2 7.9l3.6 2.2"/></svg>
@@ -368,7 +369,19 @@
       <button type="button" id="install-close" class="install-button">Đã hiểu</button>
     </div>
   </div>
+  <div id="sample-modal" class="sample-modal" hidden>
+    <div class="sample-card" role="dialog" aria-label="Thư viện bài mẫu">
+      <div class="sample-head">
+        <strong>Bài mẫu</strong>
+        <input id="sample-search" type="search" placeholder="Tìm bài (vd: BFS, đệ quy, mảng)..." autocomplete="off" />
+        <button type="button" id="sample-close" class="share-button" aria-label="Đóng">✕</button>
+      </div>
+      <div id="sample-list" class="sample-list"></div>
+    </div>
+  </div>
+
   <script src="/static/compile-vi.js"></script>
+  <script src="/static/samples.js"></script>
   <script src="/static/anim.js"></script>
   <script src="/static/app.js"></script>
 </body>
