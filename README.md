@@ -373,3 +373,6 @@ Mặc định mọi bước debug đi trình duyệt → máy chính → máy ph
 - **Tự lưu code + input** vào trình duyệt (localStorage `cf-code`, `cf-stdin`); mở link chia sẻ `#...` thì không khôi phục.
 - **Bài mẫu**: nút "Bài mẫu" (28 bài, `static/samples.js`, mỗi bài đã biên dịch và chạy thử), tìm kiếm không dấu, link mở thẳng `?bai=<id>`.
 - Chú thích lưới: "vàng: dòng code vừa chạm tới ô này".
+
+## v63
+- Bài mẫu: thêm Dijkstra, Kruskal, Kosaraju (mục Đồ thị), tổng 31 bài.
