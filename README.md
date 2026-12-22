@@ -361,3 +361,15 @@ Mặc định mọi bước debug đi trình duyệt → máy chính → máy ph
 
 ## v60
 - Ô INPUT tô theo dòng vừa chạy: vàng = token vừa được cin đọc, xanh = token đã đọc từ trước; không còn tô vàng trước khi tới dòng cin.
+
+## v61 — Phím tắt trong trình soạn code
+- Tab: thụt tới mốc 4 khoảng; bôi đen nhiều dòng rồi Tab: thụt cả các dòng. Shift+Tab: lùi (dòng hiện tại hoặc các dòng đang bôi đen).
+- Ctrl+/ (Cmd+/): bật/tắt comment `//` cho dòng hiện tại hoặc các dòng đang bôi đen.
+- Ctrl+D: nhân đôi dòng (hoặc các dòng đang bôi đen). Tất cả hoàn tác được bằng Ctrl+Z.
+
+## v62 — Cây đệ quy, tự lưu code, thư viện bài mẫu, sửa lỗi Vào hàm trong đệ quy
+- **Cây gọi hàm đệ quy** (Sân khấu): dựng từ call stack; nút vàng = đang chạy, xanh = đã trả về. Backend gắn `callArgs` (tham số) vào bước vừa vào hàm mới. Bấm **Vào hàm** / **Ghi cả chương trình** để cây hiện ra.
+- **Sửa lỗi Vào hàm trong đệ quy**: trước đây `fib(n-1) + fib(n-2)` bị nhảy qua lời gọi thứ hai vì cơ chế "hàm đang hủy biến cục bộ" nhầm lời gọi mới (cùng tên, cùng độ sâu) với hàm đang kết thúc (`lingering` / `repeated_brace` trong `debugger.py`).
+- **Tự lưu code + input** vào trình duyệt (localStorage `cf-code`, `cf-stdin`); mở link chia sẻ `#...` thì không khôi phục.
+- **Bài mẫu**: nút "Bài mẫu" (28 bài, `static/samples.js`, mỗi bài đã biên dịch và chạy thử), tìm kiếm không dấu, link mở thẳng `?bai=<id>`.
+- Chú thích lưới: "vàng: dòng code vừa chạm tới ô này".
