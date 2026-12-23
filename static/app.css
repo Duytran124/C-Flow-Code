@@ -683,3 +683,23 @@ body.anim-off .stg-g { transition: none; }
 .ai-note { font-size: 11.5px; opacity: .6; margin: 0; }
 
 .workspace[data-view="stress"] .ai-panel { display: none; }
+
+/* v68: robot AI */
+.robot { position: fixed; left: 0; top: 0; z-index: 40; width: 130px; height: 150px; pointer-events: none; }
+.robot[hidden], .robot-bubble[hidden], .robot-show[hidden], .robot-link[hidden] { display: none; }
+.robot-body { pointer-events: auto; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; font-size: 64px; border-radius: 50%; }
+.robot-body:hover { background: transparent; }
+.robot-body canvas { display: block; width: 100%; height: 100%; }
+.robot-hide { pointer-events: auto; position: absolute; top: 0; right: 0; width: 22px; height: 22px; min-height: 0; padding: 0; border: 1px solid #555; border-radius: 50%; background: #252526; color: #ccc; cursor: pointer; opacity: 0; }
+.robot:hover .robot-hide, .robot-hide:focus-visible { opacity: 1; }
+.robot-bubble { position: fixed; left: 0; top: 0; z-index: 41; width: min(340px, calc(100vw - 16px)); display: flex; flex-direction: column; gap: 8px; padding: 12px; background: #252526; color: #d4d4d4; border: 1px solid #4aa8ff; border-radius: 14px; box-shadow: 0 8px 28px rgba(0, 0, 0, .5); }
+.robot-say { max-height: min(42vh, 320px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.6; }
+.robot-say pre { background: #1e1e1e; border-radius: 6px; padding: 9px; overflow-x: auto; white-space: pre; font: 12.5px/1.5 var(--mono); margin: 6px 0; }
+.robot-say code { font-family: var(--mono); }
+.robot-form { display: flex; gap: 6px; }
+.robot-input { flex: 1; min-width: 0; background: #1e1e1e; color: #d4d4d4; border: 1px solid #3c3c3c; border-radius: 6px; padding: 8px; font-size: 16px; }
+.robot-send, .robot-show { background: #0e639c; color: #fff; border: 0; border-radius: 6px; padding: 0 14px; cursor: pointer; }
+.robot-tools { display: flex; justify-content: space-between; }
+.robot-link { background: none; border: 0; padding: 0; color: #3794ff; cursor: pointer; font-size: 12.5px; }
+.robot-show { position: fixed; right: 10px; bottom: 32px; z-index: 40; min-height: 32px; border-radius: 16px; }
+@media (max-width: 899px) { .robot { width: 88px; height: 102px; } .robot-hide { opacity: 1; } .robot-show { bottom: 64px; } }

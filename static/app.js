@@ -575,6 +575,7 @@ $("reset-code").addEventListener("click", () => {
     fetch(`/api/ai/status?client=${encodeURIComponent(client)}`).then((r) => r.json()).then((d) => {
       toggle.hidden = !d.enabled;
       showLeft(d.left);
+      if (d.enabled && window.cfAI) { window.cfAI.enabled = true; document.dispatchEvent(new Event("cf-ai-ready")); }
     }).catch(() => { /* không có AI thì ẩn */ });
   }
   refreshStatus();
@@ -710,35 +711,49 @@ $("reset-code").addEventListener("click", () => {
     return {text: lines.join("\n").slice(0, 3900), stdout: frame.stdout || ""};
   }
 
-  async function ask(mode, button) {
-    if (problem.value.trim().length < 10) { say("Bạn dán đề bài vào ô phía trên trước nhé, AI cần đề để trả lời đúng trọng tâm."); problem.focus(); return; }
+  // trả về {ok, html} hoặc {ok: false, message}; dùng chung cho khung Hỏi AI và robot
+  async function requestAI(mode, text) {
+    if (problem.value.trim().length < 10) return {ok: false, noProblem: true, message: "Bạn dán đề bài vào khung Hỏi AI trước nhé, AI cần đề để trả lời đúng trọng tâm."};
     const body = {mode, client, problem: problem.value.slice(0, 6000), code: $("code").value.slice(0, 20000),
-      stdin: $("stdin").value.slice(0, 2000), question: question.value.slice(0, 400)};
-    if (mode === "debug") {
-      const ctx = debugContext();
-      if (!ctx) { say("Bạn bấm “Bắt đầu debug” rồi chạy tới bước muốn hỏi nhé."); return; }
+      stdin: $("stdin").value.slice(0, 2000), question: text.slice(0, 400)};
+    if (!body.code.trim()) return {ok: false, message: "Ô code đang trống, bạn viết code trước nhé."};
+    const debugging = $("workspace").dataset.view === "debug";
+    const ctx = mode === "debug" || (mode === "chat" && debugging) ? debugContext() : null;
+    if (mode === "debug" && !ctx) return {ok: false, message: "Bạn bấm “Bắt đầu debug” rồi chạy tới bước muốn hỏi nhé."};
+    if (ctx) {
       body.debug = ctx.text;
       body.output = ctx.stdout.slice(0, 2000);
     } else {
       body.output = placeholder($("stdout").textContent).slice(0, 2000);
       body.error = placeholder($("stderr").textContent).slice(0, 3000);
     }
-    const buttons = panel.querySelectorAll(".ai-ask");
-    buttons.forEach((b) => { b.disabled = true; });
-    say("AI đang đọc đề và code... (có thể mất 10–30 giây)");
     try {
       const res = await fetch("/api/ai/ask", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
       const data = await res.json().catch(() => ({}));
       showLeft(data.left);
-      if (data.status === "ok") { answer.hidden = false; answer.innerHTML = format(data.answer); answer.scrollTop = 0; }
-      else say(data.message || "Nội dung quá dài hoặc không hợp lệ. Bạn rút ngắn rồi thử lại.");
+      if (data.status === "ok") return {ok: true, html: format(data.answer)};
+      return {ok: false, message: data.message || "Nội dung quá dài hoặc không hợp lệ. Bạn rút ngắn rồi thử lại."};
     } catch (e) {
-      say("Không kết nối được máy chủ. Bạn thử lại nhé.");
-    } finally {
-      buttons.forEach((b) => { b.disabled = false; });
+      return {ok: false, message: "Không kết nối được máy chủ. Bạn thử lại nhé."};
     }
   }
-  panel.querySelectorAll(".ai-ask").forEach((b) => b.addEventListener("click", () => ask(b.dataset.mode, b)));
+  async function ask(mode) {
+    const buttons = panel.querySelectorAll(".ai-ask");
+    buttons.forEach((b) => { b.disabled = true; });
+    say("AI đang đọc đề và code... (có thể mất 10–30 giây)");
+    const reply = await requestAI(mode, question.value);
+    if (reply.ok) { answer.hidden = false; answer.innerHTML = reply.html; answer.scrollTop = 0; }
+    else say(reply.message);
+    if (reply.noProblem) problem.focus();
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+  panel.querySelectorAll(".ai-ask").forEach((b) => b.addEventListener("click", () => ask(b.dataset.mode)));
+  window.cfAI = {
+    enabled: false,
+    ask: (text) => requestAI("chat", text),
+    hasProblem: () => problem.value.trim().length >= 10,
+    openPanel: () => { if (panel.hidden) toggle.click(); problem.focus(); },
+  };
 })();
 
 // Chuyển giữa chế độ "Chạy" và "Debug": mỗi lúc chỉ hiện một chế độ.
