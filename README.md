@@ -376,3 +376,11 @@ Mặc định mọi bước debug đi trình duyệt → máy chính → máy ph
 
 ## v63
 - Bài mẫu: thêm Dijkstra, Kruskal, Kosaraju (mục Đồ thị), tổng 31 bài.
+
+## v64 — Hỏi AI (Cloudflare Workers AI), phần 1: đề bài dạng chữ
+Bật bằng 2 biến môi trường ở **máy chính**: `CPPFLOW_AI_ACCOUNT_ID`, `CPPFLOW_AI_TOKEN` (chưa đặt thì nút tự ẩn). Không đưa token vào code hay GitHub.
+- Nút **Hỏi AI**: dán đề bài; ở chế độ Chạy có "Gợi ý chỗ sai" / "Xem lời giải", ở Debug có "Giải thích bước này" (gửi kèm dòng vừa chạy, biến, call stack).
+- Giới hạn mỗi ngày (cấp lại 0h UTC = 7h sáng VN): `CPPFLOW_AI_DAILY_PER_USER` (15), `CPPFLOW_AI_DAILY_PER_IP` (300), `CPPFLOW_AI_DAILY_TOTAL` (400). Câu hỏi giống hệt lấy từ cache, không tốn lượt.
+- Model: `CPPFLOW_AI_MODEL` (mặc định `@cf/google/gemma-4-26b-a4b-it`), dự phòng `CPPFLOW_AI_FALLBACK_MODEL`.
+- Kiểm tra lỗi cài đặt: `/api/health` → `load.ai` (`enabled`, `lastError`).
+- Chưa có: đề bằng ảnh / link (phần 2).
