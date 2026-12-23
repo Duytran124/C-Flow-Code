@@ -19,7 +19,7 @@ from app.runner import run_cpp, DockerUnavailable, RunnerError
 from app.stress import run_stress
 from app.diverge import run_diverge
 from app.crash import run_crash
-from app import forum, stats
+from app import ai, forum, stats
 from app.debugger import (
     DebuggerError,
     DebuggerBusy,
@@ -148,7 +148,7 @@ def _busy_response(path: str, message: str):
     return JSONResponse(body, headers=headers)
 
 
-APP_VERSION = "v63"  # hiện ở /api/health để biết máy nào đang chạy bản nào
+APP_VERSION = "v64"  # hiện ở /api/health để biết máy nào đang chạy bản nào
 
 
 _DEBUG_TRACE: "deque[str]" = deque(maxlen=10)  # vì sao các lần mở debug gần đây chạy ở máy nào (hiện ở /api/health)
@@ -367,7 +367,8 @@ def _load() -> dict:
     return {"heavy": _HEAVY["inflight"], "cap": HEAVY_CAP, "rejected": _HEAVY["rejected"],
             "busy": _HEAVY["inflight"] >= HEAVY_CAP, "mem": memguard.snapshot().as_dict(),
             "debug": {"sessions": _debug_session_count(), "cap": sandbox.MAX_DEBUG_SESSIONS},
-            "debugTrace": list(_DEBUG_TRACE)}
+            "debugTrace": list(_DEBUG_TRACE),
+            "ai": {"enabled": ai.enabled(), "lastError": ai.LAST_ERROR[0].replace(ai.ACCOUNT_ID or "\0", "***")[:200]}}
 
 
 @app.get("/api/health")
@@ -466,6 +467,41 @@ def run(request: RunRequest, http_request: Request):
             "status": "error", "kind": "runner", "stdout": "",
             "stderr": str(exc), "exitCode": None, "durationMs": 0,
         }
+
+
+# ---- v64: Hỏi AI (Cloudflare Workers AI) ----
+class AIRequest(BaseModel):
+    mode: str = Field(pattern="^(hint|solution|debug)$")
+    client: str = Field(default="", max_length=64)
+    problem: str = Field(min_length=10, max_length=6000)
+    code: str = Field(min_length=1, max_length=20000)
+    stdin: str = Field(default="", max_length=2000)
+    output: str = Field(default="", max_length=2000)
+    error: str = Field(default="", max_length=3000)
+    debug: str = Field(default="", max_length=4000)
+    question: str = Field(default="", max_length=400)
+
+
+@app.get("/api/ai/status")
+def ai_status(request: Request, client: str = ""):
+    if not ai.enabled():
+        return {"enabled": False}
+    return {"enabled": True, "left": ai.left(client[:64], _client_key(request)), "max": ai.PER_CLIENT}
+
+
+@app.post("/api/ai/ask")
+def ai_ask(payload: AIRequest, request: Request):
+    if not ai.enabled():
+        return JSONResponse({"status": "error", "message": "Web chưa bật AI."}, status_code=503)
+    ip = _client_key(request)
+    client = payload.client or ip
+    prompt = ai.build_prompt(payload.mode, payload.problem, payload.code, payload.stdin, payload.output,
+                             payload.error, payload.debug, payload.question)
+    try:
+        answer, cached = ai.ask(client, ip, prompt)
+    except ai.AIError as exc:
+        return JSONResponse({"status": "error", "message": str(exc), "left": ai.left(client, ip)}, status_code=exc.status)
+    return {"status": "ok", "answer": answer, "cached": cached, "left": ai.left(client, ip)}
 
 
 # ---- Đếm lượt xem (ẩn danh) ----
