@@ -395,3 +395,6 @@ Công thức kiểu LaTeX (`$n \times m$`) được đổi thành `n × m`; AI c
 
 ## v67 — Thêm Mistral
 Đặt `CPPFLOW_MISTRAL_KEY` (máy chính): Cloudflare chạy trước, hết lượt hoặc lỗi thì chuyển sang Mistral. Thử riêng Mistral: đặt tạm `CPPFLOW_AI_FIRST=mistral`. Giới hạn mặc định tăng thành 50 câu/người, 2000 câu cả web. `/api/health` có `ai.mistral` ("ok" hoặc lỗi).
+
+## v68 — Robot AI 3D
+Robot bay lơ lửng (static/robot.js), bấm vào để hỏi theo đề bài, miệng mấp máy khi trả lời. Có nút ẩn. Dùng three.js r149 (MIT) để sẵn trong static/vendor.
