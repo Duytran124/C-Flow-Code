@@ -384,3 +384,6 @@ Bật bằng 2 biến môi trường ở **máy chính**: `CPPFLOW_AI_ACCOUNT_ID
 - Model: `CPPFLOW_AI_MODEL` (mặc định `@cf/google/gemma-4-26b-a4b-it`), dự phòng `CPPFLOW_AI_FALLBACK_MODEL`.
 - Kiểm tra lỗi cài đặt: `/api/health` → `load.ai` (`enabled`, `lastError`).
 - Chưa có: đề bằng ảnh / link (phần 2).
+
+## v65 — Khung Hỏi AI hiện công thức dạng chữ thường
+Công thức kiểu LaTeX (`$n \times m$`) được đổi thành `n × m`; AI cũng được dặn không dùng LaTeX. Code giữ nguyên.
