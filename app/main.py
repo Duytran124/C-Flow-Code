@@ -12,14 +12,15 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from typing import Annotated
+from pydantic import BaseModel, Field, StringConstraints
 
 from app import memguard, remote, sandbox
 from app.runner import run_cpp, DockerUnavailable, RunnerError
 from app.stress import run_stress
 from app.diverge import run_diverge
 from app.crash import run_crash
-from app import ai, forum, stats
+from app import ai, linkfetch, forum, stats
 from app.debugger import (
     DebuggerError,
     DebuggerBusy,
@@ -148,7 +149,7 @@ def _busy_response(path: str, message: str):
     return JSONResponse(body, headers=headers)
 
 
-APP_VERSION = "v65"  # hiện ở /api/health để biết máy nào đang chạy bản nào
+APP_VERSION = "v67"  # hiện ở /api/health để biết máy nào đang chạy bản nào
 
 
 _DEBUG_TRACE: "deque[str]" = deque(maxlen=10)  # vì sao các lần mở debug gần đây chạy ở máy nào (hiện ở /api/health)
@@ -368,7 +369,7 @@ def _load() -> dict:
             "busy": _HEAVY["inflight"] >= HEAVY_CAP, "mem": memguard.snapshot().as_dict(),
             "debug": {"sessions": _debug_session_count(), "cap": sandbox.MAX_DEBUG_SESSIONS},
             "debugTrace": list(_DEBUG_TRACE),
-            "ai": {"enabled": ai.enabled(), "lastError": ai.LAST_ERROR[0].replace(ai.ACCOUNT_ID or "\0", "***")[:200]}}
+            "ai": {"enabled": ai.enabled(), "mistral": (ai.MISTRAL_STATE[0] or "có key, chưa dùng tới") if ai.MISTRAL_KEY else "chưa có key", "lastError": ai.LAST_ERROR[0].replace(ai.ACCOUNT_ID or "\0", "***")[:200]}}
 
 
 @app.get("/api/health")
@@ -502,6 +503,64 @@ def ai_ask(payload: AIRequest, request: Request):
     except ai.AIError as exc:
         return JSONResponse({"status": "error", "message": str(exc), "left": ai.left(client, ip)}, status_code=exc.status)
     return {"status": "ok", "answer": answer, "cached": cached, "left": ai.left(client, ip)}
+
+
+# ---- v66: đề bài từ ảnh hoặc link ----
+class AIImageRequest(BaseModel):
+    client: str = Field(default="", max_length=64)
+    images: list[Annotated[str, StringConstraints(max_length=1_400_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$")]] = Field(min_length=1, max_length=3)
+
+
+@app.middleware("http")
+async def limit_image_body(request: Request, call_next):
+    if request.url.path == "/api/ai/image" and request.method == "POST":
+        size = request.headers.get("content-length", "")
+        if not size.isdigit() or int(size) > 4_300_000:  # chặn trước khi đọc vào RAM (máy chỉ có 512MB)
+            return JSONResponse({"status": "error", "message": "Ảnh quá lớn."}, status_code=413)
+    return await call_next(request)
+
+
+@app.post("/api/ai/image")
+def ai_image(payload: AIImageRequest, request: Request):
+    if not ai.enabled():
+        return JSONResponse({"status": "error", "message": "Web chưa bật AI."}, status_code=503)
+    ip = _client_key(request)
+    client = payload.client or ip
+    try:
+        text, _ = ai.read_images(client, ip, payload.images)
+    except ai.AIError as exc:
+        return JSONResponse({"status": "error", "message": str(exc), "left": ai.left(client, ip)}, status_code=exc.status)
+    return {"status": "ok", "text": text[:6000], "cut": len(text) > 6000, "left": ai.left(client, ip)}
+
+
+class LinkRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=500)
+
+
+_LINK_HITS: dict[str, list[float]] = {}
+_LINK_SLOTS = threading.BoundedSemaphore(3)
+
+
+@app.post("/api/problem/link")
+def problem_link(payload: LinkRequest, request: Request):
+    if not ai.enabled():
+        return JSONResponse({"status": "error", "message": "Web chưa bật AI."}, status_code=503)
+    now, ip = time.monotonic(), _client_key(request)
+    if len(_LINK_HITS) > 2000:
+        _LINK_HITS.clear()
+    hits = [t for t in _LINK_HITS.get(ip, []) if now - t < 600]
+    if len(hits) >= 60:  # cả lớp chung 1 IP nên để rộng
+        return JSONResponse({"status": "error", "message": "Lấy đề từ link nhiều quá. Đợi vài phút nhé."}, status_code=429)
+    _LINK_HITS[ip] = hits + [now]
+    if not _LINK_SLOTS.acquire(timeout=10):
+        return JSONResponse({"status": "error", "message": "Đang có nhiều bạn lấy đề. Bấm lại sau vài giây nhé."}, status_code=503)
+    try:
+        text, cut = linkfetch.fetch_problem(payload.url)
+    except linkfetch.LinkError as exc:
+        return JSONResponse({"status": "error", "message": str(exc)}, status_code=422)
+    finally:
+        _LINK_SLOTS.release()
+    return {"status": "ok", "text": text, "cut": cut}
 
 
 # ---- Đếm lượt xem (ẩn danh) ----
