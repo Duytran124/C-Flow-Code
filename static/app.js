@@ -557,6 +557,91 @@ $("reset-code").addEventListener("click", () => {
   }
 })();
 
+// v64: Hỏi AI. Chỉ hiện khi máy chủ đã cài AI. Đề bài lưu trong trình duyệt; câu trả lời bám theo đề + code + trạng thái debug.
+(function aiHelper() {
+  const toggle = $("ai-toggle"), panel = $("ai-panel"), problem = $("ai-problem"), question = $("ai-question");
+  const answer = $("ai-answer"), leftLabel = $("ai-left");
+  if (!toggle || !panel) return;
+  let client = "";
+  try {
+    client = localStorage.getItem("cf-ai-client") || "";
+    if (!client) { client = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem("cf-ai-client", client); }
+    problem.value = localStorage.getItem("cf-problem") || "";
+  } catch (e) { /* trình duyệt chặn lưu */ }
+  problem.addEventListener("input", () => { try { localStorage.setItem("cf-problem", problem.value); } catch (e) { /* bỏ qua */ } });
+
+  const showLeft = (n) => { if (typeof n === "number") leftLabel.textContent = `còn ${n} lượt hôm nay`; };
+  function refreshStatus() {
+    fetch(`/api/ai/status?client=${encodeURIComponent(client)}`).then((r) => r.json()).then((d) => {
+      toggle.hidden = !d.enabled;
+      showLeft(d.left);
+    }).catch(() => { /* không có AI thì ẩn */ });
+  }
+  refreshStatus();
+  toggle.addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) { refreshStatus(); if (window.innerWidth < 900) panel.scrollIntoView({block: "start", behavior: "smooth"}); else panel.parentElement.scrollTop = 0; if (!problem.value) problem.focus({preventScroll: true}); }
+  });
+  $("ai-close").addEventListener("click", () => { panel.hidden = true; });
+
+  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
+  function format(text) {
+    return String(text).split("```").map((part, i) => {
+      if (i % 2) return `<pre><code>${esc(part.replace(/^[a-zA-Z+]*\n/, ""))}</code></pre>`;
+      return esc(part).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+    }).join("");
+  }
+  const say = (text) => { answer.hidden = false; answer.textContent = text; };
+  const placeholder = (text) => (/^(Kết quả chương trình sẽ|Chưa có)/.test(text) ? "" : text);
+
+  function debugContext() {
+    const i = replay.idx;
+    const frame = replay.frames[i];
+    if (!frame) return null;
+    const ran = i > 0 ? replay.frames[i - 1] : frame;
+    const lines = [`Dòng vừa chạy: ${ran.line} (hàm ${ran.function || "main"})`, `Dòng sắp chạy: ${frame.line}`];
+    if (frame.stack && frame.stack.length > 1) lines.push("Call stack (trong ra ngoài): " + frame.stack.map((s) => s.function).join(" <- "));
+    lines.push("Biến hiện tại:");
+    (frame.variables || []).slice(0, 25).forEach((v) => {
+      let value = v.uninitialized ? "(chưa có giá trị)" : v.value;
+      if (v.grid) value = `bảng ${v.grid.r}x${v.grid.c}, các hàng đầu: ` + v.grid.rows.slice(0, 8).map((r) => `[${r.slice(0, 8).join(",")}]`).join(" ");
+      else if (v.children && v.children.length) value = "[" + v.children.slice(0, 20).map((c) => c.value).join(", ") + "]";
+      lines.push(`- ${v.name} = ${String(value).slice(0, 300)}`);
+    });
+    return {text: lines.join("\n").slice(0, 3900), stdout: frame.stdout || ""};
+  }
+
+  async function ask(mode, button) {
+    if (problem.value.trim().length < 10) { say("Bạn dán đề bài vào ô phía trên trước nhé, AI cần đề để trả lời đúng trọng tâm."); problem.focus(); return; }
+    const body = {mode, client, problem: problem.value.slice(0, 6000), code: $("code").value.slice(0, 20000),
+      stdin: $("stdin").value.slice(0, 2000), question: question.value.slice(0, 400)};
+    if (mode === "debug") {
+      const ctx = debugContext();
+      if (!ctx) { say("Bạn bấm “Bắt đầu debug” rồi chạy tới bước muốn hỏi nhé."); return; }
+      body.debug = ctx.text;
+      body.output = ctx.stdout.slice(0, 2000);
+    } else {
+      body.output = placeholder($("stdout").textContent).slice(0, 2000);
+      body.error = placeholder($("stderr").textContent).slice(0, 3000);
+    }
+    const buttons = panel.querySelectorAll(".ai-ask");
+    buttons.forEach((b) => { b.disabled = true; });
+    say("AI đang đọc đề và code... (có thể mất 10–30 giây)");
+    try {
+      const res = await fetch("/api/ai/ask", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
+      const data = await res.json().catch(() => ({}));
+      showLeft(data.left);
+      if (data.status === "ok") { answer.hidden = false; answer.innerHTML = format(data.answer); answer.scrollTop = 0; }
+      else say(data.message || "Nội dung quá dài hoặc không hợp lệ. Bạn rút ngắn rồi thử lại.");
+    } catch (e) {
+      say("Không kết nối được máy chủ. Bạn thử lại nhé.");
+    } finally {
+      buttons.forEach((b) => { b.disabled = false; });
+    }
+  }
+  panel.querySelectorAll(".ai-ask").forEach((b) => b.addEventListener("click", () => ask(b.dataset.mode, b)));
+})();
+
 // Chuyển giữa chế độ "Chạy" và "Debug": mỗi lúc chỉ hiện một chế độ.
 function setView(view) {
   const previousView = $("workspace").dataset.view;

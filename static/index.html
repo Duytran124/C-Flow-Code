@@ -69,6 +69,7 @@
         </select>
       </label>
       <button type="button" id="sample-open" class="share-button hide-in-stress" title="Thư viện bài mẫu có sẵn input">Bài mẫu</button>
+      <button type="button" id="ai-toggle" class="share-button hide-in-stress" title="Dán đề bài rồi hỏi AI" hidden>Hỏi AI</button>
       <div class="spacer"></div>
       <button type="button" id="share-code" class="share-button" title="Sao chép link chứa code và input">
         <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3.5" cy="7" r="1.8"/><circle cx="10.5" cy="3" r="1.8"/><circle cx="10.5" cy="11" r="1.8"/><path d="M5.2 6.1 8.8 3.9M5.2 7.9l3.6 2.2"/></svg>
@@ -168,6 +169,24 @@
       </section>
 
       <aside class="side-column">
+        <section class="panel ai-panel" id="ai-panel" aria-label="Hỏi AI" hidden>
+          <div class="panel-heading">
+            <div class="panel-title"><strong>Hỏi AI</strong><span class="muted" id="ai-left"></span></div>
+            <button type="button" id="ai-close" class="text-button">Đóng</button>
+          </div>
+          <div class="ai-body">
+            <label class="ai-label" for="ai-problem">Đề bài (dán vào đây, AI chỉ trả lời theo đề này)</label>
+            <textarea id="ai-problem" class="ai-input" rows="5" maxlength="6000" spellcheck="false" placeholder="Ví dụ: Cho bảng n×m gồm 0 và 1. Tìm tổng lớn nhất của một vùng liên thông..."></textarea>
+            <input id="ai-question" class="ai-input" maxlength="400" placeholder="Hỏi thêm (không bắt buộc), vd: vì sao kết quả ra 0?" autocomplete="off" />
+            <div class="ai-buttons">
+              <button type="button" class="share-button ai-ask run-only" data-mode="hint">Gợi ý chỗ sai</button>
+              <button type="button" class="share-button ai-ask run-only" data-mode="solution">Xem lời giải</button>
+              <button type="button" class="share-button ai-ask debug-only" data-mode="debug">Giải thích bước này</button>
+            </div>
+            <div id="ai-answer" class="ai-answer" hidden></div>
+            <p class="ai-note">AI có thể sai, hãy chạy thử lại. Đề và code được gửi tới Cloudflare để trả lời, đừng ghi thông tin cá nhân.</p>
+          </div>
+        </section>
         <div class="side-stack run-only">
           <section class="panel input-panel" aria-label="Input">
             <div class="panel-heading">
