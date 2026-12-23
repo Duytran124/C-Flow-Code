@@ -585,10 +585,46 @@ $("reset-code").addEventListener("click", () => {
   $("ai-close").addEventListener("click", () => { panel.hidden = true; });
 
   const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
+  // AI hay viết công thức kiểu LaTeX ($n \times m$): đổi sang ký tự thường cho dễ đọc
+  const TEX = {times: "×", cdot: "·", div: "÷", pm: "±", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠",
+    approx: "≈", equiv: "≡", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", Leftrightarrow: "⇔", infty: "∞",
+    sum: "Σ", prod: "Π", in: "∈", notin: "∉", forall: "∀", dots: "…", ldots: "…", cdots: "…", lfloor: "⌊", rfloor: "⌋",
+    lceil: "⌈", rceil: "⌉", oplus: "⊕", Theta: "Θ", Omega: "Ω", alpha: "α", beta: "β", Delta: "Δ", delta: "δ", pi: "π"};
+  const SUP = {"0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "n": "ⁿ", "-": "⁻"};
+  const SUB = {"0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉", "i": "ᵢ", "j": "ⱼ"};
+  const script = (body, map, mark) => [...body].every((c) => map[c]) ? [...body].map((c) => map[c]).join("")
+    : mark + (body.length > 1 ? `(${body})` : body);
+  function tex(src) {
+    let s = src, old;
+    do {
+      old = s;
+      s = s.replace(/\\(?:text|textbf|textit|texttt|mathrm|mathbf|mathit|mathcal|operatorname)\s*\{([^{}]*)\}/g, "$1")
+        .replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_, a, b) => [a, b].map((x) => /^\w+$/.test(x) ? x : `(${x})`).join("/"))
+        .replace(/\\sqrt\s*\{([^{}]*)\}/g, "√($1)")
+        .replace(/\\pmod\s*\{([^{}]*)\}/g, "(mod $1)")
+        .replace(/\^\{([^{}]*)\}/g, (_, x) => script(x, SUP, "^"))
+        .replace(/_\{([^{}]*)\}/g, (_, x) => script(x, SUB, "_"));
+    } while (s !== old);
+    return s.replace(/\^([0-9n])/g, (_, c) => SUP[c])
+      .replace(/_([0-9ij])(?![A-Za-z0-9])/g, (_, c) => SUB[c])
+      .replace(/\\(?:left|right)(?![A-Za-z])/g, "")
+      .replace(/\\bmod(?![A-Za-z])/g, "mod")
+      .replace(/\\([A-Za-z]+)/g, (_, w) => TEX[w] || w)
+      .replace(/\\[,;:! ]/g, " ")
+      .replace(/\\([{}_%#&$])/g, "$1")
+      .trim();
+  }
+  const mathText = (s) => s
+    .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g, (_, a, b, c, d) => tex(a || b || c || d))
+    .replace(/\\(?:times|cdot|leq?|geq?|neq?|to|rightarrow|Rightarrow|infty|ldots|dots)(?![A-Za-z])/g, (m) => TEX[m.slice(1)])
+    .replace(/^#{1,6}\s+(.+)$/gm, "**$1**")
+    .replace(/^(\s*)\*\s+/gm, "$1• ");
+  // đoạn chữ thường: phần nằm trong `...` là code nên giữ nguyên
+  const prose = (part) => part.split(/(`[^`\n]+`)/).map((x, i) => i % 2 ? x : mathText(x)).join("");
   function format(text) {
     return String(text).split("```").map((part, i) => {
       if (i % 2) return `<pre><code>${esc(part.replace(/^[a-zA-Z+]*\n/, ""))}</code></pre>`;
-      return esc(part).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+      return esc(prose(part)).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
     }).join("");
   }
   const say = (text) => { answer.hidden = false; answer.textContent = text; };
