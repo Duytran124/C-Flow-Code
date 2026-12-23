@@ -578,6 +578,69 @@ $("reset-code").addEventListener("click", () => {
     }).catch(() => { /* không có AI thì ẩn */ });
   }
   refreshStatus();
+  // v66: lấy đề từ ảnh (chọn file hoặc Ctrl+V) và từ link; kết quả đổ vào ô đề để xem lại trước khi hỏi
+  const note = $("ai-source-note"), imageInput = $("ai-image"), link = $("ai-link");
+  const sourceButtons = [$("ai-image-pick"), $("ai-link-get")];
+  let sourcing = false;
+  const tell = (text) => { note.hidden = false; note.textContent = text; };
+  // thu nhỏ ảnh trước khi gửi: cạnh dài tối đa 1600px, JPEG, dưới khoảng 1MB
+  async function shrink(file) {
+    const image = await createImageBitmap(file);
+    let size = 1600, quality = 0.85, url = "";
+    for (let k = 0; k < 5; k++) {
+      const scale = Math.min(1, size / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const g = canvas.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, canvas.width, canvas.height);
+      g.drawImage(image, 0, 0, canvas.width, canvas.height);
+      url = canvas.toDataURL("image/jpeg", quality);
+      if (url.length < 1300000) break;
+      size = Math.round(size * 0.8); quality -= 0.08;
+    }
+    image.close();
+    return url;
+  }
+  async function getProblem(waiting, url, makeBody) {
+    if (sourcing) return;
+    sourcing = true;
+    sourceButtons.forEach((b) => { b.disabled = true; });
+    tell(waiting);
+    try {
+      const body = await makeBody();
+      const response = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+      const data = await response.json().catch(() => ({}));
+      showLeft(data.left);
+      if (data.status === "ok") {
+        problem.value = data.text.slice(0, 6000);
+        problem.dispatchEvent(new Event("input"));
+        tell("Đã điền đề. Bạn đọc lại, sửa chỗ sai rồi hãy hỏi." + (data.cut ? " Đề dài quá nên đã bị cắt bớt." : ""));
+      } else tell(data.message || "Không lấy được đề. Bạn thử lại nhé.");
+    } catch (e) {
+      tell("Không lấy được đề (mạng hoặc file ảnh lỗi). Bạn thử lại nhé.");
+    }
+    sourcing = false;
+    sourceButtons.forEach((b) => { b.disabled = false; });
+  }
+  function useImages(files) {
+    if (files.length > 3) { tell("Mỗi lần tối đa 3 ảnh."); return; }
+    getProblem("AI đang đọc ảnh...", "/api/ai/image", async () => ({client, images: await Promise.all(files.map(shrink))}));
+  }
+  $("ai-image-pick").addEventListener("click", () => imageInput.click());
+  imageInput.addEventListener("change", () => { const files = [...imageInput.files]; imageInput.value = ""; if (files.length) useImages(files); });
+  panel.addEventListener("paste", (event) => {
+    const files = [...((event.clipboardData || {}).items || [])].filter((i) => i.kind === "file" && /^image\//.test(i.type)).map((i) => i.getAsFile()).filter(Boolean);
+    if (files.length) { event.preventDefault(); useImages(files); }
+  });
+  function useLink() {
+    let url = link.value.trim();
+    if (!url) { tell("Dán link đề vào ô trước nhé."); return; }
+    if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+    getProblem("Đang mở link...", "/api/problem/link", async () => ({url}));
+  }
+  $("ai-link-get").addEventListener("click", useLink);
+  link.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); useLink(); } });
   toggle.addEventListener("click", () => {
     panel.hidden = !panel.hidden;
     if (!panel.hidden) { refreshStatus(); if (window.innerWidth < 900) panel.scrollIntoView({block: "start", behavior: "smooth"}); else panel.parentElement.scrollTop = 0; if (!problem.value) problem.focus({preventScroll: true}); }

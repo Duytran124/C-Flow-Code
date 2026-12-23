@@ -677,6 +677,9 @@ body.anim-off .stg-g { transition: none; }
 .ai-answer pre { background: #1e1e1e; border-radius: 6px; padding: 9px; overflow-x: auto; white-space: pre; font: 12.5px/1.5 var(--mono); margin: 6px 0; }
 .ai-answer code { font-family: var(--mono); background: rgba(255, 255, 255, .08); border-radius: 3px; padding: 0 3px; }
 .ai-answer pre code { background: none; padding: 0; }
+.ai-source { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ai-source input[type="url"] { flex: 1; min-width: 120px; width: auto; }
+.ai-note[hidden] { display: none; }
 .ai-note { font-size: 11.5px; opacity: .6; margin: 0; }
 
 .workspace[data-view="stress"] .ai-panel { display: none; }
