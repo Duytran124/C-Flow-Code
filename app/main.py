@@ -149,7 +149,7 @@ def _busy_response(path: str, message: str):
     return JSONResponse(body, headers=headers)
 
 
-APP_VERSION = "v67"  # hiện ở /api/health để biết máy nào đang chạy bản nào
+APP_VERSION = "v68"  # hiện ở /api/health để biết máy nào đang chạy bản nào
 
 
 _DEBUG_TRACE: "deque[str]" = deque(maxlen=10)  # vì sao các lần mở debug gần đây chạy ở máy nào (hiện ở /api/health)
@@ -336,7 +336,7 @@ def favicon_png():
 
 
 def _asset_version() -> str:
-    return str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "compile-vi.js", "anim.js", "samples.js", "favicon.png", "sw.js", "manifest.webmanifest"))))
+    return str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "compile-vi.js", "anim.js", "samples.js", "robot.js", "favicon.png", "sw.js", "manifest.webmanifest"))))
 
 
 @app.api_route("/manifest.webmanifest", methods=["GET", "HEAD"], include_in_schema=False)
@@ -359,8 +359,8 @@ def index(request: Request):
     meta = f'<meta name="google-site-verification" content="{token}" />' if re.fullmatch(r"[\w-]{10,100}", token) else ""
     html = html.replace("__VERIFICATION__", meta)
     # Gắn số phiên bản vào file CSS/JS: file đổi thì địa chỉ đổi, trình duyệt buộc phải tải bản mới.
-    ver = str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "compile-vi.js", "anim.js", "samples.js", "favicon.png"))))
-    html = html.replace('/static/app.css"', f'/static/app.css?v={ver}"').replace('/static/app.js"', f'/static/app.js?v={ver}"').replace('/static/compile-vi.js"', f'/static/compile-vi.js?v={ver}"').replace('/static/anim.js"', f'/static/anim.js?v={ver}"').replace('/static/samples.js"', f'/static/samples.js?v={ver}"')
+    ver = str(int(max((STATIC / n).stat().st_mtime for n in ("app.css", "app.js", "compile-vi.js", "anim.js", "samples.js", "robot.js", "favicon.png"))))
+    html = html.replace('/static/app.css"', f'/static/app.css?v={ver}"').replace('/static/app.js"', f'/static/app.js?v={ver}"').replace('/static/compile-vi.js"', f'/static/compile-vi.js?v={ver}"').replace('/static/anim.js"', f'/static/anim.js?v={ver}"').replace('/static/samples.js"', f'/static/samples.js?v={ver}"').replace('/static/robot.js"', f'/static/robot.js?v={ver}"')
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
@@ -472,7 +472,7 @@ def run(request: RunRequest, http_request: Request):
 
 # ---- v64: Hỏi AI (Cloudflare Workers AI) ----
 class AIRequest(BaseModel):
-    mode: str = Field(pattern="^(hint|solution|debug)$")
+    mode: str = Field(pattern="^(hint|solution|debug|chat)$")
     client: str = Field(default="", max_length=64)
     problem: str = Field(min_length=10, max_length=6000)
     code: str = Field(min_length=1, max_length=20000)
