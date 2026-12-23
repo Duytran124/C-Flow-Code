@@ -387,3 +387,11 @@ Bật bằng 2 biến môi trường ở **máy chính**: `CPPFLOW_AI_ACCOUNT_ID
 
 ## v65 — Khung Hỏi AI hiện công thức dạng chữ thường
 Công thức kiểu LaTeX (`$n \times m$`) được đổi thành `n × m`; AI cũng được dặn không dùng LaTeX. Code giữ nguyên.
+
+## v66 — Hỏi AI phần 2: đề bài từ ảnh hoặc link
+- Chọn tối đa 3 ảnh hoặc Ctrl+V: AI chép thành chữ (tốn 1 lượt), bạn sửa rồi mới hỏi.
+- Dán link: máy chủ tải trang và lấy chữ (không tốn lượt AI). Trang cần đăng nhập, PDF hoặc chặn bot thì không đọc được.
+- `app/linkfetch.py` chặn địa chỉ nội bộ (SSRF).
+
+## v67 — Thêm Mistral
+Đặt `CPPFLOW_MISTRAL_KEY` (máy chính): Cloudflare chạy trước, hết lượt hoặc lỗi thì chuyển sang Mistral. Thử riêng Mistral: đặt tạm `CPPFLOW_AI_FIRST=mistral`. Giới hạn mặc định tăng thành 50 câu/người, 2000 câu cả web. `/api/health` có `ai.mistral` ("ok" hoặc lỗi).
