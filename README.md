@@ -398,3 +398,6 @@ Công thức kiểu LaTeX (`$n \times m$`) được đổi thành `n × m`; AI c
 
 ## v68 — Robot AI 3D
 Robot bay lơ lửng (static/robot.js), bấm vào để hỏi theo đề bài, miệng mấp máy khi trả lời. Có nút ẩn. Dùng three.js r149 (MIT) để sẵn trong static/vendor.
+
+## v69 — Robot nhỏ hơn, biết chơi
+Thu nhỏ (88px, điện thoại 66px). Cười, nhảy, bay, nói chuyện, đọc to (nếu máy có giọng tiếng Việt). Các trò này không tốn lượt AI.
