@@ -17,13 +17,58 @@
     body.setAttribute("aria-label", "Hỏi robot AI"); hide.setAttribute("aria-label", "Ẩn robot"); hide.title = "Ẩn robot";
     bubble.setAttribute("role", "dialog"); bubble.setAttribute("aria-label", "Trò chuyện với robot"); say.setAttribute("aria-live", "polite");
     input.maxLength = 400; input.placeholder = "Hỏi tui về bài này đi..."; input.setAttribute("aria-label", "Câu hỏi cho robot"); input.autocomplete = "off";
-    form.append(input, send); tools.append(openProblem, close); bubble.append(say, form, tools);
+    form.append(input, send); tools.append(openProblem, close); // trò chơi với robot: không tốn lượt AI
+    const play = el("div", "robot-play");
+    const LINES = ["Hihi, nhột quá à!", "Code lỗi hả? Bình tĩnh, mình đọc từng dòng nha.", "Nhớ thử với n = 1 đó, hay sai lắm!",
+      "Mảng 2 chiều thì coi chừng ra ngoài biên nha.", "Bạn giỏi lắm, ráng thêm chút nữa!", "Ngồi lâu rồi đó, uống miếng nước đi.", "Số to quá thì nhớ dùng long long nha."];
+    [["laugh", "Cười"], ["jump", "Nhảy"], ["fly", "Bay"], ["chat", "Nói chuyện"]].forEach(([name, label]) => {
+      const b = el("button", "robot-chip", label);
+      b.type = "button";
+      b.addEventListener("click", () => act(name));
+      play.append(b);
+    });
+    const voiceButton = el("button", "robot-chip", "Đọc to: tắt");
+    voiceButton.type = "button"; voiceButton.hidden = true;
+    play.append(voiceButton);
+    bubble.append(say, play, form, tools);
     root.append(body, hide); bubble.hidden = true;
     document.body.append(root, bubble, show);
 
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const state = {open: false, hover: false, talking: false, thinking: false, away: store("cf-robot-off") === "1"};
-    let x = 0, y = 0, clock = 0, typing = 0, model = null, mouseX = 0, mouseY = 0;
+    let acting = null, turn = 0, line = 0, x = 0, y = 0, clock = 0, typing = 0, model = null, mouseX = 0, mouseY = 0;
+
+    // đọc to bằng giọng tiếng Việt có sẵn trong máy (không phải máy nào cũng có)
+    const voices = window.speechSynthesis;
+    let voice = null, loud = false;
+    const findVoice = () => { voice = voices.getVoices().find((v) => /^vi/i.test(v.lang)) || null; voiceButton.hidden = !voice; };
+    if (voices) { findVoice(); voices.addEventListener("voiceschanged", findVoice); }
+    const hush = () => { if (voices) voices.cancel(); };
+    voiceButton.addEventListener("click", () => { loud = !loud; voiceButton.textContent = `Đọc to: ${loud ? "bật" : "tắt"}`; if (!loud) hush(); });
+    function readAloud() {
+      if (!loud || !voice) return;
+      hush();
+      const copy = say.cloneNode(true);
+      copy.querySelectorAll("pre").forEach((n) => n.remove()); // không đọc code
+      const u = new SpeechSynthesisUtterance(copy.textContent.slice(0, 600));
+      u.voice = voice; u.lang = voice.lang; u.pitch = 1.5;
+      voices.speak(u);
+    }
+    const LENGTH = {laugh: 1.6, jump: 1.2, fly: 3.2};
+    function act(name) {
+      if (name === "chat") { speak(LINES[line++ % LINES.length]); return; }
+      if (name === "laugh") speak("Hahaha, vui quá!");
+      acting = {name, start: performance.now() / 1000};
+    }
+    // độ lệch vị trí khi đang nhảy / bay
+    function offset(now) {
+      if (!acting || calm) return [0, 0];
+      const p = (now - acting.start) / LENGTH[acting.name];
+      if (p >= 1) return [0, 0];
+      if (acting.name === "jump") return [0, -Math.abs(Math.sin(p * Math.PI * 2)) * 55 * (p < 0.5 ? 1 : 0.55)];
+      if (acting.name === "fly") return [Math.sin(p * Math.PI * 2) * 90, -Math.sin(p * Math.PI) * Math.min(220, innerHeight * 0.35)];
+      return [0, 0];
+    }
 
     function greet() {
       say.textContent = window.cfAI.hasProblem()
@@ -32,8 +77,8 @@
     }
     function setOpen(open) {
       state.open = open; bubble.hidden = !open;
-      if (open) { if (!say.textContent) greet(); openProblem.hidden = false; place(); input.focus({preventScroll: true}); }
-      else stopTyping();
+      if (open) { if (!say.textContent) greet(); openProblem.hidden = false; place(); if (matchMedia("(pointer: fine)").matches) input.focus({preventScroll: true}); }
+      else { stopTyping(); hush(); }
     }
     function stopTyping() { if (typing) clearInterval(typing); typing = 0; state.talking = false; }
     // chữ hiện dần, miệng robot mấp máy theo
@@ -41,6 +86,7 @@
       stopTyping();
       say.innerHTML = html;
       say.scrollTop = 0;
+      readAloud();
       if (calm) return;
       const walker = document.createTreeWalker(say, NodeFilter.SHOW_TEXT), parts = [];
       while (walker.nextNode()) parts.push([walker.currentNode, walker.currentNode.data]);
@@ -70,7 +116,11 @@
     });
     openProblem.addEventListener("click", () => { setOpen(false); window.cfAI.openPanel(); });
     close.addEventListener("click", () => setOpen(false));
-    body.addEventListener("click", () => setOpen(!state.open));
+    // bấm lần đầu: mở khung hỏi và chào; bấm tiếp: cười, nhảy, bay, nói (đóng bằng nút Đóng hoặc Esc)
+    body.addEventListener("click", () => {
+      if (!state.open) { setOpen(true); act("jump"); }
+      else act(["laugh", "fly", "chat", "jump"][turn++ % 4]);
+    });
     body.addEventListener("pointerenter", () => { state.hover = true; });
     body.addEventListener("pointerleave", () => { state.hover = false; });
     hide.addEventListener("click", () => { state.away = true; store("cf-robot-off", "1"); setOpen(false); });
@@ -80,7 +130,7 @@
 
     // vị trí: máy tính thì đi qua lại ở góc dưới bên trái vùng code; điện thoại thì đứng góc phải, chỉ nhấp nhô
     function place() {
-      const narrow = innerWidth < 900, w = root.offsetWidth || 130, h = root.offsetHeight || 150;
+      const narrow = innerWidth < 900, w = root.offsetWidth || 88, h = root.offsetHeight || 102;
       let left, bottom;
       if (narrow) { left = innerWidth - w - 6; bottom = 64 + (calm ? 0 : Math.sin(clock * 1.4) * 6); }
       else {
@@ -89,7 +139,9 @@
         bottom = 36 + (calm ? 0 : (Math.sin(clock * 0.9) * 0.5 + 0.5) * 46);
       }
       x = left; y = innerHeight - bottom - h;
-      root.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+      const [dx, dy] = offset(performance.now() / 1000);
+      const rx = Math.max(0, Math.min(innerWidth - w, x + dx)), ry = Math.max(0, y + dy);
+      root.style.transform = `translate(${Math.round(rx)}px, ${Math.round(ry)}px)`;
       if (!bubble.hidden) {
         const bw = bubble.offsetWidth, bh = bubble.offsetHeight;
         const bx = Math.max(8, Math.min(innerWidth - bw - 8, x + w / 2 - bw / 2));
@@ -115,7 +167,7 @@
       if (!state.open && !state.hover) walk += dt; // đang rê chuột hoặc đang hỏi thì đứng yên cho dễ bấm
       clock = walk;
       place();
-      if (model) model.draw(now / 1000, state, (mouseX - x - 65) / innerWidth, (mouseY - y - 60) / innerHeight);
+      if (model) model.draw(now / 1000, state, (mouseX - x - 44) / innerWidth, (mouseY - y - 40) / innerHeight, acting && now / 1000 - acting.start < LENGTH[acting.name] ? acting : null);
     }
     requestAnimationFrame(frame);
 
@@ -209,7 +261,11 @@
     }
 
     return {
-      draw(t, state, lookX, lookY) {
+      draw(t, state, lookX, lookY, acting) {
+        const laughing = acting && acting.name === "laugh", flying = acting && acting.name === "fly";
+        const spin = flying ? Math.min(1, (t - acting.start) / 3.2) : 0;
+        robot.rotation.y = spin * Math.PI * 4;
+        robot.rotation.z = laughing ? Math.sin(t * 22) * 0.12 : 0;
         const clamp = (v) => Math.max(-0.45, Math.min(0.45, v));
         robot.position.y = Math.sin(t * 2) * 0.06;
         head.rotation.y += (clamp(lookX) - head.rotation.y) * 0.15;
@@ -218,9 +274,10 @@
         left.rotation.z = -0.15 - Math.abs(Math.sin(t * 2)) * 0.12;
         right.rotation.z = state.hover ? 2.2 + Math.sin(t * 9) * 0.35 : 0.15 + Math.abs(Math.sin(t * 2)) * 0.12;
         tip.scale.setScalar(state.thinking ? 1 + Math.abs(Math.sin(t * 7)) * 0.45 : 1);
-        ring.scale.setScalar(1 + Math.sin(t * 4) * 0.1);
-        const mouth = state.talking ? [1, 3, 2, 0, 2, 3, 1, 2][Math.floor(t * 11) % 8] : 0;
-        drawFace(t % 4 < 0.14, mouth, state.thinking, state.hover && !state.talking && !state.thinking);
+        ring.scale.setScalar(flying ? 1.5 + Math.sin(t * 20) * 0.3 : 1 + Math.sin(t * 4) * 0.1);
+        if (flying || (acting && acting.name === "jump")) { left.rotation.z = -2.2; right.rotation.z = 2.2; }
+        const mouth = laughing ? 3 : state.talking ? [1, 3, 2, 0, 2, 3, 1, 2][Math.floor(t * 11) % 8] : 0;
+        drawFace(t % 4 < 0.14, mouth, state.thinking, (laughing || flying || state.hover) && !state.thinking && (laughing || !state.talking));
         renderer.render(scene, camera);
       },
     };

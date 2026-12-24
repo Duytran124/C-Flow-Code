@@ -685,7 +685,7 @@ body.anim-off .stg-g { transition: none; }
 .workspace[data-view="stress"] .ai-panel { display: none; }
 
 /* v68: robot AI */
-.robot { position: fixed; left: 0; top: 0; z-index: 40; width: 130px; height: 150px; pointer-events: none; }
+.robot { position: fixed; left: 0; top: 0; z-index: 40; width: 88px; height: 102px; pointer-events: none; }
 .robot[hidden], .robot-bubble[hidden], .robot-show[hidden], .robot-link[hidden] { display: none; }
 .robot-body { pointer-events: auto; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; font-size: 64px; border-radius: 50%; }
 .robot-body:hover { background: transparent; }
@@ -702,4 +702,7 @@ body.anim-off .stg-g { transition: none; }
 .robot-tools { display: flex; justify-content: space-between; }
 .robot-link { background: none; border: 0; padding: 0; color: #3794ff; cursor: pointer; font-size: 12.5px; }
 .robot-show { position: fixed; right: 10px; bottom: 32px; z-index: 40; min-height: 32px; border-radius: 16px; }
-@media (max-width: 899px) { .robot { width: 88px; height: 102px; } .robot-hide { opacity: 1; } .robot-show { bottom: 64px; } }
+.robot-play { display: flex; flex-wrap: wrap; gap: 6px; }
+.robot-chip { min-height: 0; padding: 4px 10px; border: 1px solid #4a4a4a; border-radius: 12px; background: #333; color: #ddd; font-size: 12.5px; cursor: pointer; }
+.robot-chip[hidden] { display: none; }
+@media (max-width: 899px) { .robot { width: 66px; height: 76px; } .robot-hide { opacity: 1; } .robot-show { bottom: 64px; } }
