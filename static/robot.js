@@ -159,7 +159,8 @@
       const forum = document.getElementById("forum"), work = document.getElementById("workspace");
       const elsewhere = (forum && !forum.hidden) || (work && work.dataset.view === "stress");
       const panel = document.getElementById("ai-panel");
-      const covering = innerWidth < 900 && panel && !panel.hidden && !state.open; // điện thoại: đừng che nút trong khung Hỏi AI
+      const tests = document.getElementById("test-panel");
+      const covering = innerWidth < 900 && !state.open && ((panel && !panel.hidden) || (tests && !tests.hidden)); // điện thoại: đừng che nút trong khung
       root.hidden = state.away || elsewhere || covering;
       show.hidden = !state.away || elsewhere;
       if (root.hidden) { bubble.hidden = true; return; }

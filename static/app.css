@@ -706,3 +706,20 @@ body.anim-off .stg-g { transition: none; }
 .robot-chip { min-height: 0; padding: 4px 10px; border: 1px solid #4a4a4a; border-radius: 12px; background: #333; color: #ddd; font-size: 12.5px; cursor: pointer; }
 .robot-chip[hidden] { display: none; }
 @media (max-width: 899px) { .robot { width: 66px; height: 76px; } .robot-hide { opacity: 1; } .robot-show { bottom: 64px; } }
+
+/* v70: chấm test ví dụ */
+.test-panel { flex: none; }
+.test-panel[hidden], .workspace[data-view="stress"] .test-panel, #test-add[hidden] { display: none; }
+.test-body { display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 14px; }
+.test-case { border: 1px solid #3c3c3c; border-radius: 6px; padding: 9px; }
+.test-case.pass { border-color: #3fa66a; }
+.test-case.fail { border-color: #d9635b; }
+.test-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; }
+.test-head .text-button { margin-left: auto; }
+.test-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.test-field { min-width: 0; font-size: 11.5px; color: #bbb; display: flex; flex-direction: column; gap: 3px; }
+.test-output { margin: 0; max-height: 140px; overflow: auto; background: #1e1e1e; border-radius: 6px; padding: 7px; font: 12.5px/1.5 var(--mono); color: #d4d4d4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.test-result:not(:empty) { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.test-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#test-summary:empty { display: none; }
+#test-summary { font-size: 13px; }

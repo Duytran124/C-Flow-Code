@@ -69,6 +69,7 @@
         </select>
       </label>
       <button type="button" id="sample-open" class="share-button hide-in-stress" title="Thư viện bài mẫu có sẵn input">Bài mẫu</button>
+      <button type="button" id="test-toggle" class="share-button hide-in-stress" title="Chạy code với test ví dụ của đề">Chấm test</button>
       <button type="button" id="ai-toggle" class="share-button hide-in-stress" title="Dán đề bài rồi hỏi AI" hidden>Hỏi AI</button>
       <div class="spacer"></div>
       <button type="button" id="share-code" class="share-button" title="Sao chép link chứa code và input">
@@ -169,6 +170,20 @@
       </section>
 
       <aside class="side-column">
+        <section class="panel test-panel" id="test-panel" aria-label="Chấm test ví dụ" hidden>
+          <div class="panel-heading">
+            <div class="panel-title"><strong>Chấm test</strong><span class="muted">không tốn lượt AI</span></div>
+            <button type="button" id="test-close" class="text-button">Đóng</button>
+          </div>
+          <div class="test-body">
+            <div id="test-list" class="test-body" style="padding:0"></div>
+            <div class="test-actions">
+              <button type="button" id="test-run" class="share-button">Chấm</button>
+              <button type="button" id="test-add" class="share-button">Thêm test</button>
+            </div>
+            <div id="test-summary" role="status"></div>
+          </div>
+        </section>
         <section class="panel ai-panel" id="ai-panel" aria-label="Hỏi AI" hidden>
           <div class="panel-heading">
             <div class="panel-title"><strong>Hỏi AI</strong><span class="muted" id="ai-left"></span></div>
@@ -410,6 +425,7 @@
   <script src="/static/samples.js"></script>
   <script src="/static/anim.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/tests.js"></script>
   <script src="/static/robot.js"></script>
 </body>
 </html>
