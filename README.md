@@ -401,3 +401,6 @@ Robot bay lơ lửng (static/robot.js), bấm vào để hỏi theo đề bài, 
 
 ## v69 — Robot nhỏ hơn, biết chơi
 Thu nhỏ (88px, điện thoại 66px). Cười, nhảy, bay, nói chuyện, đọc to (nếu máy có giọng tiếng Việt). Các trò này không tốn lượt AI.
+
+## v70 — Chấm test ví dụ
+Nút "Chấm test": nhập tối đa 8 cặp input/output, chạy lần lượt qua /api/run, không tốn lượt AI. Test lưu trong trình duyệt. Sai thì có nút Debug với input đó và Hỏi AI.
